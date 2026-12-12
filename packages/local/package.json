@@ -1,0 +1,17 @@
+{
+  "name": "@chitpad/local",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Host-local coordination: lock files and the pad manager's endpoint file (FEAT-PAD-01, D-SLC-06).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@chitpad/link": "0.0.0"
+  }
+}

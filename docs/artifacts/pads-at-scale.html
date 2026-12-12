@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pads at scale</title>
+<style>
+:root {
+  /* Layout: one left-aligned column on a 44rem measure; each diagram runs wider than the text and scrolls on its own. */
+  color-scheme: light;
+  --bg: #f2f5f7;
+  --surface: #ffffff;
+  --ink: #17212b;
+  --muted: #566473;
+  --line: #cdd5dd;
+  --used: #dde3e9;
+  --accent: #0a6c96;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #11171d;
+    --surface: #19212a;
+    --ink: #e6ecf1;
+    --muted: #9aa7b4;
+    --line: #33404c;
+    --used: #2a3541;
+    --accent: #56bde9;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11171d;
+  --surface: #19212a;
+  --ink: #e6ecf1;
+  --muted: #9aa7b4;
+  --line: #33404c;
+  --used: #2a3541;
+  --accent: #56bde9;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 3rem clamp(16px, 4vw, 40px) 4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3.25rem;
+}
+section, header { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: 2.5rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; max-width: 40rem; }
+p { margin: 0; max-width: 44rem; }
+.lead { font-size: 1.1875rem; line-height: 1.5; }
+ul { margin: 0; padding-left: 1.2rem; max-width: 44rem; display: flex; flex-direction: column; gap: 0.6rem; }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.scroll { overflow-x: auto; }
+figcaption { color: var(--muted); font-size: 0.9375rem; max-width: 44rem; }
+.dg { display: block; width: 100%; min-width: 720px; height: auto; color: var(--ink); font-family: var(--font-body); }
+.dg .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.2; }
+.dg .box-out { stroke-dasharray: 5 4; }
+.dg .flow { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.dg .hop { stroke-width: 2.2; }
+.dg .chat { stroke-dasharray: 2 5; }
+.dg .ignored { stroke-dasharray: 6 5; }
+.dg .leader { fill: none; stroke: currentColor; stroke-opacity: 0.45; stroke-width: 1; }
+.dg .t { font-size: 13px; font-weight: 600; fill: currentColor; }
+.dg .s { font-size: 12px; fill: var(--muted); }
+.dg .c-used { fill: var(--used); stroke: currentColor; stroke-opacity: 0.3; }
+.dg .c-next { fill: var(--accent); }
+.dg .c-free { fill: none; stroke: currentColor; stroke-opacity: 0.6; }
+.dg .ghost { stroke-dasharray: 3 3; }
+.dg .m { font-family: var(--font-mono); font-size: 12px; fill: currentColor; }
+
+table { border-collapse: collapse; width: 100%; max-width: 48rem; }
+th, td { text-align: left; padding: 0.55rem 1rem 0.55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+td.result { font-weight: 600; white-space: nowrap; }
+
+@media (max-width: 560px) {
+  h1 { font-size: 2rem; }
+  td.result { white-space: normal; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<p role="note" style="border: 1px solid var(--line); padding: 0.75rem 1rem; color: var(--muted);">Background sketch from the design session of 2026-12-05. None of this page is built; it describes what the design intends.</p>
+
+<header>
+  <h1>Pads at scale</h1>
+  <p class="lead">Two things decide whether one-to-one pads grow into a system: where the pads live across your devices, and whose word a stranger accepts.</p>
+</header>
+
+<section aria-labelledby="devices-h">
+  <h2 id="devices-h">Each device holds a different part of the pad</h2>
+  <p>You hold about ten pads: your witnesses, your relays and a few direct relationships such as a bank. Each pad is divided once into ranges, one per device. Nothing is copied or synced, because two devices holding the same slice would spend it twice.</p>
+  <figure>
+    <div class="scroll">
+      <svg class="dg" viewBox="0 0 880 400" role="img" aria-label="One pad is divided into four ranges that never overlap: a large range for a token, smaller ranges for a phone and a laptop, and a backup range kept in a safe. The token tops up the phone and laptop by cable and erases what it hands over. The other side holds the whole pad and keeps one counter per range.">
+        <defs>
+          <marker id="arrow-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"></path>
+          </marker>
+        </defs>
+
+        <text class="t" x="60" y="38">Your copy of one pad, divided once</text>
+        <rect class="box" x="60" y="50" width="760" height="34"></rect>
+        <rect class="c-used" x="60" y="50" width="50" height="34"></rect>
+        <rect class="c-next" x="110" y="50" width="6" height="34"></rect>
+        <rect class="c-used" x="440" y="50" width="22" height="34"></rect>
+        <rect class="c-next" x="462" y="50" width="6" height="34"></rect>
+        <rect class="c-used" x="592" y="50" width="14" height="34"></rect>
+        <rect class="c-next" x="606" y="50" width="6" height="34"></rect>
+        <rect class="c-next" x="744" y="50" width="6" height="34"></rect>
+        <path class="flow" d="M440 44 V90 M592 44 V90 M744 44 V90"></path>
+
+        <text class="s" x="250" y="106" text-anchor="middle">token range</text>
+        <text class="s" x="516" y="106" text-anchor="middle">phone range</text>
+        <text class="s" x="668" y="106" text-anchor="middle">laptop range</text>
+        <text class="s" x="782" y="106" text-anchor="middle">backup</text>
+        <path class="leader" d="M250 114 V168 M516 114 V168 M668 114 V168 M782 114 V168"></path>
+
+        <rect class="box" x="140" y="170" width="220" height="64" rx="6"></rect>
+        <text class="t" x="250" y="197" text-anchor="middle">Token</text>
+        <text class="s" x="250" y="215" text-anchor="middle">main reserve, signs with a touch</text>
+
+        <rect class="box" x="456" y="170" width="120" height="64" rx="6"></rect>
+        <text class="t" x="516" y="197" text-anchor="middle">Phone</text>
+        <text class="s" x="516" y="215" text-anchor="middle">daily allowance</text>
+
+        <rect class="box" x="608" y="170" width="120" height="64" rx="6"></rect>
+        <text class="t" x="668" y="197" text-anchor="middle">Laptop</text>
+        <text class="s" x="668" y="215" text-anchor="middle">daily allowance</text>
+
+        <rect class="box" x="736" y="170" width="92" height="64" rx="6"></rect>
+        <text class="t" x="782" y="197" text-anchor="middle">Backup</text>
+        <text class="s" x="782" y="215" text-anchor="middle">in a safe</text>
+
+        <path class="flow" d="M250 234 V272 H668 V237" marker-end="url(#arrow-a)"></path>
+        <path class="flow" d="M516 272 V237" marker-end="url(#arrow-a)"></path>
+        <text class="s" x="459" y="290" text-anchor="middle">top-up by cable: the token erases what it hands over</text>
+
+        <text class="t" x="60" y="330">Their copy of the same pad, whole, with one counter per range</text>
+        <rect class="box" x="60" y="342" width="760" height="34"></rect>
+        <rect class="c-used" x="60" y="342" width="50" height="34"></rect>
+        <rect class="c-next" x="110" y="342" width="6" height="34"></rect>
+        <rect class="c-used" x="440" y="342" width="22" height="34"></rect>
+        <rect class="c-next" x="462" y="342" width="6" height="34"></rect>
+        <rect class="c-used" x="592" y="342" width="14" height="34"></rect>
+        <rect class="c-next" x="606" y="342" width="6" height="34"></rect>
+        <rect class="c-next" x="744" y="342" width="6" height="34"></rect>
+        <path class="flow" d="M440 336 V382 M592 336 V382 M744 336 V382"></path>
+      </svg>
+    </div>
+    <figcaption>Grey is used and erased. The coloured bar is the next slice in each range. Every slice still exists in exactly two places: one of your devices and the other side.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>One pad manager touches the bytes.</strong> It picks the next slice, computes the tag, erases, and tracks counters. Apps ask it for a result and never see the pad.</li>
+    <li><strong>A hacked laptop reaches only the laptop's allowance.</strong> One signed message from the token voids whatever is left of that range.</li>
+    <li><strong>Large actions need the token and a touch.</strong> The design intends that malware on a phone or laptop cannot approve them alone.</li>
+    <li><strong>The backup is a separate range, never a copy.</strong> If the token is lost, the backup proves who you are and cancels the lost range.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="stranger-h">
+  <h2 id="stranger-h">A stranger asks the registry, never the seller's friends</h2>
+  <p>Ownership is an entry in the asset's registry. The buyer puts the question to that registry directly, over keys from relays the buyer chose, and the registry carries out the swap.</p>
+  <figure>
+    <div class="scroll">
+      <svg class="dg" viewBox="0 0 880 440" role="img" aria-label="The buyer asks the registry for asset X who owns it, through relays the buyer chose. The registry asks Joe, the recorded owner, to confirm the sale, Joe confirms, and the registry tells the buyer the swap is done. The buyer and Joe talk directly only to agree a price, and nothing in that conversation is trusted. A claim from Joe's friends that Joe owns X is not counted, because they are not in the buyer's trusted set.">
+        <defs>
+          <marker id="arrow-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"></path>
+          </marker>
+        </defs>
+
+        <rect class="box" x="40" y="200" width="170" height="60" rx="6"></rect>
+        <text class="t" x="125" y="235" text-anchor="middle">You, the buyer</text>
+
+        <rect class="box" x="270" y="70" width="170" height="56" rx="6"></rect>
+        <text class="t" x="355" y="94" text-anchor="middle">Your relays</text>
+        <text class="s" x="355" y="112" text-anchor="middle">you chose them</text>
+
+        <rect class="box" x="520" y="56" width="320" height="84" rx="6"></rect>
+        <text class="t" x="680" y="80" text-anchor="middle">Registry for asset X</text>
+        <text class="s" x="680" y="98" text-anchor="middle">5 witnesses you trust, 4 must agree</text>
+        <circle class="c-next" cx="640" cy="120" r="7"></circle>
+        <circle class="c-next" cx="660" cy="120" r="7"></circle>
+        <circle class="c-next" cx="680" cy="120" r="7"></circle>
+        <circle class="c-next" cx="700" cy="120" r="7"></circle>
+        <circle class="c-free" cx="720" cy="120" r="7"></circle>
+
+        <rect class="box" x="670" y="200" width="170" height="60" rx="6"></rect>
+        <text class="t" x="755" y="235" text-anchor="middle">Joe, the seller</text>
+
+        <rect class="box box-out" x="600" y="350" width="240" height="66" rx="6"></rect>
+        <text class="t" x="720" y="376" text-anchor="middle">Joe's friends vouch for him</text>
+        <circle class="c-free ghost" cx="690" cy="398" r="7"></circle>
+        <circle class="c-free ghost" cx="710" cy="398" r="7"></circle>
+        <circle class="c-free ghost" cx="730" cy="398" r="7"></circle>
+        <circle class="c-free ghost" cx="750" cy="398" r="7"></circle>
+
+        <path class="flow" d="M125 200 V98 H268" marker-end="url(#arrow-b)"></path>
+        <text class="s" x="197" y="88" text-anchor="middle">1. who owns X?</text>
+        <path class="flow" d="M440 98 H518" marker-end="url(#arrow-b)"></path>
+
+        <path class="flow" d="M720 140 V198" marker-end="url(#arrow-b)"></path>
+        <text class="s" x="712" y="174" text-anchor="end">2. confirm sale?</text>
+        <path class="flow" d="M790 200 V142" marker-end="url(#arrow-b)"></path>
+        <text class="s" x="798" y="174">3. yes</text>
+
+        <path class="flow hop" d="M560 140 V230 H212" marker-end="url(#arrow-b)"></path>
+        <text class="t" x="385" y="221" text-anchor="middle">4. swap done: X is yours</text>
+
+        <path class="flow chat" d="M170 260 V300 H755 V260"></path>
+        <text class="s" x="462" y="292" text-anchor="middle">talk and agree a price: nothing here is trusted</text>
+
+        <path class="flow ignored" d="M600 382 H90 V342"></path>
+        <path class="flow" d="M82 324 L98 340 M98 324 L82 340"></path>
+        <text class="s" x="345" y="374" text-anchor="middle">"Joe owns X, trust us"</text>
+        <text class="s" x="345" y="400" text-anchor="middle">not counted: they are not in your set</text>
+      </svg>
+    </div>
+    <figcaption>The buyer counts confirmations only from witnesses the buyer chose. The registry asks the recorded owner to confirm over that owner's own link, so that, as designed, an impostor never gets a sale through.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>The design intends that the registry's answer cannot be faked.</strong> A valid tag takes slices that only the registry's witnesses hold, sent over keys from your own relays.</li>
+    <li><strong>A gang can run its own registry.</strong> Then the asset is theirs alone, and nobody outside has to value it.</li>
+    <li><strong>The limit is the threshold.</strong> If a gang corrupts three of the five witnesses you trust, you lose. Witnesses should be independent institutions that carry liability, and each one's statements are recorded by the others, which leaves evidence against a liar.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="ledger-h">
+  <h2 id="ledger-h">What the registry records</h2>
+  <p>A registry is a group of operators who each keep the full ledger for one kind of asset. A row names the account that owns the asset. An account is defined by the pads its holder shares with each operator, set up when the account was opened, so owning something means being able to answer on those pads.</p>
+  <figure>
+    <div class="scroll">
+      <svg class="dg" viewBox="0 0 880 400" role="img" aria-label="Joe holds account 7731 and shares a separate pad with each of five operators. He sends the same sale instruction to all five, each copy tagged from a different pad. Each operator checks the tag on its own pad. When four of the five agree, all five rewrite the same ledger row so that asset X belongs to account 9902.">
+        <defs>
+          <marker id="arrow-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"></path>
+          </marker>
+        </defs>
+
+        <rect class="box" x="360" y="24" width="160" height="56" rx="6"></rect>
+        <text class="t" x="440" y="48" text-anchor="middle">Joe</text>
+        <text class="s" x="440" y="66" text-anchor="middle">holds account 7731</text>
+
+        <path class="flow" d="M440 80 L128 167" marker-end="url(#arrow-c)"></path>
+        <path class="flow" d="M440 80 L284 167" marker-end="url(#arrow-c)"></path>
+        <path class="flow" d="M440 80 L440 167" marker-end="url(#arrow-c)"></path>
+        <path class="flow" d="M440 80 L596 167" marker-end="url(#arrow-c)"></path>
+        <path class="flow" d="M440 80 L752 167" marker-end="url(#arrow-c)"></path>
+        <text class="s" x="60" y="104">1. "sell X to account 9902"</text>
+        <text class="s" x="60" y="120">sent to all five</text>
+        <text class="s" x="820" y="104" text-anchor="end">each copy tagged</text>
+        <text class="s" x="820" y="120" text-anchor="end">from a different pad</text>
+
+        <rect class="box" x="60" y="170" width="136" height="56" rx="6"></rect>
+        <text class="t" x="128" y="194" text-anchor="middle">Operator 1</text>
+        <text class="s" x="128" y="212" text-anchor="middle">2. checks its own tag</text>
+        <rect class="box" x="216" y="170" width="136" height="56" rx="6"></rect>
+        <text class="t" x="284" y="194" text-anchor="middle">Operator 2</text>
+        <text class="s" x="284" y="212" text-anchor="middle">2. checks its own tag</text>
+        <rect class="box" x="372" y="170" width="136" height="56" rx="6"></rect>
+        <text class="t" x="440" y="194" text-anchor="middle">Operator 3</text>
+        <text class="s" x="440" y="212" text-anchor="middle">2. checks its own tag</text>
+        <rect class="box" x="528" y="170" width="136" height="56" rx="6"></rect>
+        <text class="t" x="596" y="194" text-anchor="middle">Operator 4</text>
+        <text class="s" x="596" y="212" text-anchor="middle">2. checks its own tag</text>
+        <rect class="box" x="684" y="170" width="136" height="56" rx="6"></rect>
+        <text class="t" x="752" y="194" text-anchor="middle">Operator 5</text>
+        <text class="s" x="752" y="212" text-anchor="middle">2. checks its own tag</text>
+
+        <path class="flow" d="M128 226 V252 H752 V226 M284 226 V252 M440 226 V252 M596 226 V252"></path>
+        <path class="flow" d="M440 252 V296" marker-end="url(#arrow-c)"></path>
+        <text class="s" x="452" y="280">3. four of the five agree</text>
+
+        <rect class="box" x="160" y="298" width="560" height="78" rx="6"></rect>
+        <text class="t" x="440" y="324" text-anchor="middle">4. All five rewrite the same ledger row</text>
+        <text class="m" x="440" y="352" text-anchor="middle">asset X | owner: account 9902 | was: account 7731</text>
+      </svg>
+    </div>
+    <figcaption>Each operator checks the instruction against its own pad with Joe, so none has to take another's word that Joe agreed. The row changes only when four of the five have each seen a valid tag.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Who runs it.</strong> Whoever already keeps that kind of record, or a group the issuer appoints: banks for money, a depository for shares, a land office for property, a consortium of named operators for a new digital asset.</li>
+    <li><strong>Why one operator is meant not to be able to cheat.</strong> A change needs four of the five, and an honest operator counts only a tag it checked itself.</li>
+    <li><strong>How you check it.</strong> Ask all five what you own, at any time, and compare the answers.</li>
+    <li><strong>Fewer pads for everyday assets.</strong> Your own witnesses can carry your confirmation to the registry, so you keep pads with your witnesses and not with every registry. That puts more weight on your witnesses, so high-value accounts keep direct pads.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="trade-h">
+  <h2 id="trade-h">When a trade is possible</h2>
+  <table>
+    <thead>
+      <tr><th scope="col">Situation</th><th scope="col">Result</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>You trust the asset's registry and reach it through your own relays, and the seller trusts the registry behind your payment.</td><td class="result">Trade works</td></tr>
+      <tr><td>The trusted sets do not overlap, but a broker or custodian that both sides trust stands in the middle.</td><td class="result">Works through the broker</td></tr>
+      <tr><td>No overlap and no bridge.</td><td class="result">No trade yet</td></tr>
+    </tbody>
+  </table>
+  <p>Scale comes from hubs, not from everyone linking to everyone. A few dozen widely trusted witness and relay operators connect most people, the way a few dozen certificate authorities do for the web today. Thresholds keep any single hub from cheating.</p>
+</section>
+
+</main>
+</body>
+</html>

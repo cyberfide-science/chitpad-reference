@@ -1,0 +1,12 @@
+node_modules
+dist
+*.pad
+*.tsbuildinfo
+# demo and test data directories
+.chitpad-data/
+demo-data/
+test-data/
+
+# Claude Code agent worktrees
+.claude/worktrees/
+.env*

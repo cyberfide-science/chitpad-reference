@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security finding privately
+    url: https://github.com/cyberfide-science/chitpad-reference/security/advisories/new
+    about: A break of a claim bound, or a way past a control the ledger does not concede. See SECURITY.md. Do not open a public issue for it.

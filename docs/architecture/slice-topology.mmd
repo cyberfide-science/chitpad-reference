@@ -1,0 +1,39 @@
+flowchart LR
+  subgraph ALICE["Alice (person)"]
+    direction TB
+    AC["client: chitpad"]
+    APM["pad manager"]
+    AP[("5 pads: alice.w1 to alice.w5")]
+    AC -->|"local API"| APM
+    APM --- AP
+  end
+
+  subgraph BOB["Bob (person)"]
+    direction TB
+    BC["client: chitpad"]
+    BPM["pad manager"]
+    BP[("5 pads: bob.w1 to bob.w5")]
+    BC -->|"local API"| BPM
+    BPM --- BP
+  end
+
+  subgraph W1["Witness w1"]
+    direction TB
+    WN["witness node"]
+    WPM["pad manager"]
+    WP[("2 pads: alice.w1 and bob.w1")]
+    WN -->|"local API"| WPM
+    WPM --- WP
+  end
+
+  subgraph WREST["Witnesses w2, w3, w4, w5"]
+    WX["each the same as w1: witness node, pad manager, 2 pads"]
+  end
+
+  AC ==>|"frames, plain HTTP"| WN
+  BC ==>|"frames, plain HTTP"| WN
+  AC ==>|"frames"| WX
+  BC ==>|"frames"| WX
+
+  classDef default fill:#e5edf5,stroke:#1f2937,color:#1a1a1a
+  linkStyle default color:#1a1a1a

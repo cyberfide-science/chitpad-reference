@@ -1,0 +1,22 @@
+{
+  "name": "@chitpad/client",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Person-side client: decisions, flows and the chitpad command (FEAT-WIT-01).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cli": "./src/cli.ts"
+  },
+  "bin": {
+    "chitpad": "./dist/bin.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@chitpad/link": "0.0.0",
+    "@chitpad/local": "0.0.0"
+  }
+}

@@ -1,0 +1,22 @@
+sequenceDiagram
+  participant A as Alice (signer)
+  participant W as Each of 5 witnesses
+  participant B as Bob (counterparty)
+
+  Note over A,B: Sign
+  A->>W: ASSENT (act id, document), tagged with one slice of the alice-witness pad
+  W->>W: verify tag, store the document
+  W-->>A: ASSENT_ACK, tagged with one slice of the same pad
+  Note over A: 3 or more acknowledgements: witnessed
+
+  Note over A,B: Verify (collect receipts)
+  B->>W: ATTEST_REQ (act id), tagged with one slice of the bob-witness pad
+  W-->>B: ATTESTATION (the whole document), tagged
+  Note over B: 3 witnesses returned the same bytes: CONFIRMED
+
+  Note over A,B: Dispute (later, asked by either party)
+  B->>W: ATTEST_REQ (act id), tagged
+  W-->>B: ATTESTATION (document or NO_RECORD), tagged
+  Note over B: 2 or more match the claimed document: UPHELD
+  Note over B: fewer than 2 could match even counting unreachable witnesses: REFUTED
+  Note over B: otherwise: INCONCLUSIVE

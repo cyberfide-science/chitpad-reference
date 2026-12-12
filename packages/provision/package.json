@@ -1,0 +1,21 @@
+{
+  "name": "@chitpad/provision",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Provisioning tool: entropy sources, XOR writer, verification (FEAT-PAD-01).",
+  "bin": {
+    "chitpad-provision": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@chitpad/link": "0.0.0",
+    "@chitpad/local": "0.0.0"
+  }
+}

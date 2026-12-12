@@ -1,0 +1,10 @@
+# The gate and the claims (D-SLC-18). Changes to these paths request a review from the maintainers.
+/packages/link/src/poly1305.ts     @cyberfide-science/chitpad-maintainers
+/tools/                            @cyberfide-science/chitpad-maintainers
+/core-manifest.json                @cyberfide-science/chitpad-maintainers
+/docs/specs/assumptions-ledger.md  @cyberfide-science/chitpad-maintainers
+/.github/                          @cyberfide-science/chitpad-maintainers
+package.json                       @cyberfide-science/chitpad-maintainers
+/package-lock.json                 @cyberfide-science/chitpad-maintainers
+/tests/e2e/gate.test.ts            @cyberfide-science/chitpad-maintainers
+/tests/support/                    @cyberfide-science/chitpad-maintainers

@@ -1,0 +1,21 @@
+{
+  "name": "@chitpad/padmgr",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Pad manager: file storage for the link engine and the local HTTP API (FEAT-PAD-01).",
+  "bin": {
+    "chitpad-padmgr": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@chitpad/link": "0.0.0",
+    "@chitpad/local": "0.0.0"
+  }
+}

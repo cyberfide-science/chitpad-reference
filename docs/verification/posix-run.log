@@ -1,0 +1,969 @@
+# host-taken: 2026-12-07T02:45:36Z (UTC, host clock)
+# host-taken: image digest: node@sha256:7cac8c49096be811e6fd4b965ace0998580f863837b09ad882cc236c461ac48a linux/amd64
+# host-taken: Docker version 29.7.2, build a7dcaa6
+# host-taken: docker run command:
+# MSYS_NO_PATHCONV=1 docker run --rm --name chitpad-posix-qa17 -u node -e SHA=1b53ab821ed8571638391d6f628c69004c8c0165 -v <input directory on the host>:/in:ro node:26 bash -c 'for f in run.sh mutants.sh mutate.mjs; do echo "=== SCRIPT $f BEGIN"; cat /in/$f; echo "=== SCRIPT $f END"; done; /in/run.sh; /in/mutants.sh'
+=== SCRIPT run.sh BEGIN
+#!/bin/bash
+# The five commands of the gate, in a clone made inside the container from the bundle in /in (mounted read-only).
+# SHA is the commit under test, given by the docker run command.
+set -x
+cd /home/node
+git clone --quiet /in/chitpad.bundle work 2>&1 | grep -v '^hint:'
+cd work
+git checkout --quiet "$SHA"
+git log -1 --format='commit %H'
+git status --short
+date -u '+run date (UTC, in container): %Y-%m-%dT%H:%M:%SZ'
+node -v
+npm -v
+id
+umask
+echo '--- stat -f of work dir'
+stat -f /home/node/work
+df -T /home/node/work
+uname -a
+set +x
+for step in "npm ci" "npm run build" "npm run typecheck" "npm run lint" "npm run test"; do
+  echo "=== $step"
+  $step 2>&1
+  echo "EXIT[$step]=$?"
+done
+=== SCRIPT run.sh END
+=== SCRIPT mutants.sh BEGIN
+#!/bin/bash
+# The POSIX-only mutants. Each is made in a scratch copy of the clone; the clone itself is never touched.
+# m <name> <file> <text replaced> <replacement> <test files>
+m() {
+  local name=$1 file=$2 old=$3 new=$4 tests=$5
+  echo "=== MUTANT $name"
+  echo "+ cp -a /home/node/work /home/node/mut-$name"
+  cp -a /home/node/work "/home/node/mut-$name"
+  echo "+ node /in/mutate.mjs /home/node/mut-$name/$file '<old>' '<new>'   (must report matches=1)"
+  node /in/mutate.mjs "/home/node/mut-$name/$file" "$old" "$new"
+  local rc=$?
+  if [ $rc -ne 0 ]; then echo "MUTANT $name NOT APPLIED, exit $rc"; return; fi
+  echo "+ cd /home/node/mut-$name && node --test --test-timeout=40000 $tests"
+  local start=$(date +%s)
+  ( cd "/home/node/mut-$name" && node --test --test-timeout=40000 $tests > "/home/node/mut-$name.out" 2>&1 )
+  local code=$?
+  echo "exit=$code seconds=$(( $(date +%s) - start ))"
+  grep -E '^\s*✖' "/home/node/mut-$name.out" | grep -v 'failing tests' | sed 's/^\s*/  FAILED: /' | sort -u
+  grep -E '^ℹ (tests|pass|fail|cancelled|skipped) ' "/home/node/mut-$name.out" | tr '\n' ' '; echo
+}
+EP=packages/local/test/endpoint.test.ts
+CAP=packages/padmgr/test/capability.test.ts
+WIT=packages/witness/test/node.test.ts
+CLI=packages/client/test/cli.test.ts
+m endpoint-file-mode packages/local/src/endpoint.ts '(statSync(file).mode & 0o077) !== 0 ||' '(true ? false : (statSync(file).mode & 0o077) !== 0) ||' "$EP"
+m endpoint-dir-mode packages/local/src/endpoint.ts '|| !isDirectoryPrivate(dataDir))) return null;' '|| (true ? false : !isDirectoryPrivate(dataDir)))) return null;' "$EP"
+m isDirectoryPrivate packages/local/src/endpoint.ts 'return (statSync(dir).mode & 0o022) === 0;' 'return true ? true : (statSync(dir).mode & 0o022) === 0;' "$EP $CAP $WIT $CLI"
+m capability-file-modes packages/padmgr/src/capability.ts 'if ((statSync(join(dataDir, name)).mode & 0o077) !== 0) throw' 'if (true ? false : (statSync(join(dataDir, name)).mode & 0o077) !== 0) throw' "$CAP"
+m padmgr-data-dir packages/padmgr/src/capability.ts 'if (!isDirectoryPrivate(dataDir)) throw new CapabilityError' 'if (true ? false : !isDirectoryPrivate(dataDir)) throw new CapabilityError' "$CAP"
+m witness-data-dir packages/witness/src/node/cli.ts 'if (existsSync(dataDir) && !isDirectoryPrivate(dataDir)) return usageError' 'if (true ? false : existsSync(dataDir) && !isDirectoryPrivate(dataDir)) return usageError' "$WIT"
+m client-data-dir packages/client/src/cli.ts 'if (existsSync(dataDir) && !isDirectoryPrivate(dataDir)) throw new UsageError' 'if (true ? false : existsSync(dataDir) && !isDirectoryPrivate(dataDir)) throw new UsageError' "$CLI"
+m pad-file-modes packages/padmgr/src/fs-storage.ts "if (process.platform !== 'win32' && (statSync(file).mode & 0o077) !== 0) {" "if (true ? false : process.platform !== 'win32' && (statSync(file).mode & 0o077) !== 0) {" "$CAP"
+echo "=== end of mutants"
+=== SCRIPT mutants.sh END
+=== SCRIPT mutate.mjs BEGIN
+// usage: node mutate.mjs <file> <old text> <new text>   (exactly one match, or exit 3)
+import { readFileSync, writeFileSync } from 'node:fs';
+const [file, from, to] = process.argv.slice(2);
+const crlf = readFileSync(file, 'utf8').includes('\r\n');
+const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const matches = text.split(from).length - 1;
+console.log(`mutate: file=${file} matches=${matches}`);
+console.log(`mutate: replace ${JSON.stringify(from)}`);
+console.log(`mutate: with    ${JSON.stringify(to)}`);
+if (matches !== 1) process.exit(3);
+const out = text.replace(from, () => to);
+writeFileSync(file, crlf ? out.replace(/\n/g, '\r\n') : out);
+=== SCRIPT mutate.mjs END
++ cd /home/node
++ git clone --quiet /in/chitpad.bundle work
++ grep -v '^hint:'
+warning: remote HEAD refers to nonexistent ref, unable to checkout
++ cd work
++ git checkout --quiet 1b53ab821ed8571638391d6f628c69004c8c0165
++ git log -1 '--format=commit %H'
+commit 1b53ab821ed8571638391d6f628c69004c8c0165
++ git status --short
++ date -u '+run date (UTC, in container): %Y-%m-%dT%H:%M:%SZ'
+run date (UTC, in container): 2026-12-07T02:45:37Z
++ node -v
+v26.14.0
++ npm -v
+11.21.3
++ id
+uid=1000(node) gid=1000(node) groups=1000(node)
+0022
+--- stat -f of work dir
++ umask
++ echo '--- stat -f of work dir'
++ stat -f /home/node/work
+  File: "/home/node/work"
+    ID: 783111d7581bbbc Namelen: 255     Type: overlayfs
+Block size: 4096       Fundamental block size: 4096
+Blocks: Total: 263940717  Free: 248206248  Available: 234780380
+Inodes: Total: 67108864   Free: 66091978
++ df -T /home/node/work
+Filesystem     Type     1K-blocks     Used Available Use% Mounted on
+overlay        overlay 1055762868 62937880 939121516   7% /
++ uname -a
+Linux d24913ac51cf 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 GNU/Linux
++ set +x
+=== npm ci
+
+added 106 packages, and audited 113 packages in 2s
+
+29 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+EXIT[npm ci]=0
+=== npm run build
+
+> build
+> node tools/build.mjs
+
+
+> @chitpad/client@0.0.0 build
+> tsc -p tsconfig.build.json
+
+
+> @chitpad/link@0.0.0 build
+> tsc -p tsconfig.build.json
+
+
+> @chitpad/local@0.0.0 build
+> tsc -p tsconfig.build.json
+
+
+> @chitpad/padmgr@0.0.0 build
+> tsc -p tsconfig.build.json
+
+
+> @chitpad/provision@0.0.0 build
+> tsc -p tsconfig.build.json
+
+
+> @chitpad/witness@0.0.0 build
+> tsc -p tsconfig.build.json
+
+(node:76) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+EXIT[npm run build]=0
+=== npm run typecheck
+
+> typecheck
+> tsc -p tsconfig.json
+
+EXIT[npm run typecheck]=0
+=== npm run lint
+
+> lint
+> eslint . && npm run lint:core
+
+
+> lint:core
+> node tools/check-core.mjs
+
+exception: packages/provision/src/sources/placeholder-os.ts [L-09] allow=node:crypto importable_from=packages/provision/src/: Labelled placeholder entropy source (OS generator). Not part of any information-theoretic claim.
+check-core: ok
+EXIT[npm run lint]=0
+=== npm run test
+
+> test
+> node --test "tools/*.test.mjs" "packages/*/test/*.test.ts" "tests/**/*.test.ts"
+
+✔ The whole slice through the command line (2312.54714ms)
+✔ Usage and configuration errors exit 2 (5.21138ms)
+✔ link add registers the pad and records the witness link id (95.50386ms)
+✔ link add can be repeated after a failure (90.30739ms)
+✔ A malformed witness URL is refused before anything is registered (65.39478ms)
+✔ link add: a higher epoch replaces, the same link updates the url, a lower epoch is refused (96.035616ms)
+✔ A URL that is not exactly http://127.0.0.1:<port> is refused with exit 2 and no request is made (63.825783ms)
+✔ client.json names the pad manager by its data directory: padmgr_url is not accepted (4.227316ms)
+✔ An unreadable entropy label is announced exactly once and the command carries on (102.749179ms)
+✔ REQ-WIT-11 a second command while one holds client.lock exits 3 with CLIENT_BUSY and takes no sequence (60.079133ms)
+✔ REQ-WIT-11 of several commands started together, session ids never repeat and the others exit 3 (111.077648ms)
+✔ REQ-WIT-11 a stale client.lock does not block (155.899483ms)
+✔ REQ-PAD-09 client state is private (61.681102ms)
+✔ REQ-PAD-10 a relative padmgr_dir is a configuration error: exit 2 before any request (28.031574ms)
+✔ REQ-PAD-10 a process on a dead pad manager's port receives no request body from the client (6.79574ms)
+✔ REQ-PAD-09 a data directory that group or others can write is refused with exit 2 (POSIX) (3.531928ms)
+✔ REQ-PAD-10 isFullyQualified: a drive, colon and separator or a UNC path on Windows; a leading / on POSIX (0.406354ms)
+✔ REQ-WIT-09 a padmgr_dir that is not fully qualified is exit 2 with no request, on this platform (25.280797ms)
+✔ REQ-WIT-09 a witness URL on a port that fetch refuses is exit 2 with no request, in client.json and in --url (18.422215ms)
+✔ enroll-confirm takes a new hello value on every run and keeps it in seq.json (140.296277ms)
+✔ Constants have the specified values (0.817847ms)
+✔ A witness cannot vote twice (0.927756ms)
+✔ Confirmation decision (7 examples) (0.386002ms)
+✔ A conflicts count above zero is a conflict even when every document agrees (0.089299ms)
+✔ Documents differing in one byte are different (0.16479ms)
+✔ Dispute decision (11 examples) (0.320281ms)
+✔ Authentication decision (4 examples), and a closed session (0.171383ms)
+✔ Enrollment round trip (57.118399ms)
+✔ An answer withheld from one enrollment check does not answer the next (10.745108ms)
+✔ The HELLO value is persisted before the first frame, is one per run, and the retry reuses it (8.542151ms)
+✔ An answer held back before the upgrade does not answer the first run after it (17.140354ms)
+✔ Mismatched pad copies fail enrollment (12.770861ms)
+✔ Sign, verify and dispute with all witnesses up (65.616041ms)
+✔ Verify with a claimed document that was not signed is PENDING; a stranger sees nothing (22.421911ms)
+✔ Act sequence advances per signing and an act id is never reused (39.905091ms)
+✔ One retry after a lost reply (12.02059ms)
+✔ No retry after an authentication failure (9.151821ms)
+✔ One witness down does not block the rest; a second failure still leaves a quorum (23.994703ms)
+✔ Three receipts confirm, two do not; two matches uphold (36.131344ms)
+✔ A pad manager fork on the reply marks the link SUSPECT_CLONE and the witness UNREACHABLE (25.939298ms)
+✔ Authentication: open, assert, check, and a session cannot be reused (40.113867ms)
+✔ Authentication: nobody asserted (26.891563ms)
+✔ Authentication: a session this client never opened is not authenticated, whatever the witnesses hold (19.01262ms)
+✔ Usage errors (28.511925ms)
+✔ A stale notice that proves a fork is acted on at once: the alarm frame goes to the witness once and nothing else (3.6583ms)
+✔ A harmless stale notice allows the one retry, with a new frame, and no third request (48.769806ms)
+✔ A closed session's output is complete: it has the same keys as an open one, with no suspect_clone entries (14.483764ms)
+✔ Act sequence is persisted before use (10.287777ms)
+✔ Sequences start at 1 and are independent (31.236913ms)
+✔ A damaged sequence file is an error, never a restart from zero (1.945994ms)
+✔ Sessions open once and close (19.100044ms)
+✔ The HELLO value is persisted before use and never repeats (26.434259ms)
+✔ A hello that is not a non-negative integer is a configuration error (5.972689ms)
+✔ A missing seq.json counts hello 1 as used: the first value is 2 (22.489685ms)
+✔ REQ-LNK-12 crash during send never reuses a slice: before S2 (6.686222ms)
+✔ REQ-LNK-12 crash during send never reuses a slice: after S2 (1.82879ms)
+✔ REQ-LNK-12 crash during send never reuses a slice: after S3 (1.575823ms)
+✔ REQ-LNK-12 crash during send never reuses a slice: after S5 (2.034501ms)
+✔ REQ-LNK-12 crash during send never reuses a slice: after S6 (8.109094ms)
+✔ REQ-LNK-12 storage failure without a restart is recovered before the next send (0.601434ms)
+✔ REQ-LNK-12 storage failure without a restart is recovered before the next receive (0.942235ms)
+✔ REQ-LNK-12 crash during receive never re-accepts a frame: after R4, sealed=false (1.134149ms)
+✔ REQ-LNK-12 crash during receive never re-accepts a frame: after R4, sealed=true (2.21997ms)
+✔ REQ-LNK-12 crash during receive never re-accepts a frame: after R7, sealed=false (3.697217ms)
+✔ REQ-LNK-12 crash during receive never re-accepts a frame: after R7, sealed=true (0.537365ms)
+✔ REQ-LNK-12 crash during receive never re-accepts a frame: after R8, sealed=false (0.462926ms)
+✔ REQ-LNK-12 crash during receive never re-accepts a frame: after R8, sealed=true (0.853057ms)
+✔ REQ-LNK-12 recovery zeroes a crash window and persists erased_to (0.450431ms)
+✔ REQ-LNK-12 recovery never lowers a counter (0.365641ms)
+✔ REQ-LNK-12 random operation sequences with random crashes (4126.20081ms)
+✔ REQ-LNK-06 reserved type is refused (8.69939ms)
+✔ REQ-LNK-06 counter is durable before the pad is read (1.108308ms)
+✔ REQ-LNK-06 persisted tx.next is already c + k when the pad is read (state at read time) (0.830712ms)
+✔ REQ-LNK-06 exhausted pad (0.481002ms)
+✔ REQ-LNK-06 a sealed frame that would run past the end is PAD_EXHAUSTED without state change (0.603196ms)
+✔ REQ-LNK-06 sent slices are zeroed (1.665852ms)
+✔ REQ-LNK-06 body too large and inactive link change nothing (0.25521ms)
+✔ REQ-LNK-06 a send consumes tx.last for the next frame prev (1.641729ms)
+✔ REQ-LNK-04 slices consumed (12.415044ms)
+✔ REQ-LNK-04 sealed round trip (7.031799ms)
+✔ REQ-LNK-04 sealed body is not read before the tag verifies (2.13803ms)
+✔ REQ-LNK-05 simultaneous sends use different halves (1.600332ms)
+✔ REQ-LNK-05 reflected frame is rejected (0.2649ms)
+✔ REQ-LNK-05 undefined direction value is rejected (0.197816ms)
+✔ REQ-LNK-05 a frame for another link, or past the end of the half, is refused before any pad access (0.176383ms)
+✔ REQ-LNK-07 in-order frame is accepted (0.433677ms)
+✔ REQ-LNK-07 gap is accepted and reported (0.273607ms)
+✔ REQ-LNK-07 state is durable before the body is released (0.745601ms)
+✔ REQ-LNK-07 tampered frame is rejected (2.548629ms)
+✔ REQ-LNK-08 a replayed frame gets a stale notice, moves no receive counter, and a third copy changes nothing (0.764841ms)
+✔ REQ-LNK-08 late frame overtaken by a later one (0.337265ms)
+✔ REQ-LNK-10 rejects are counted durably (0.356613ms)
+✔ REQ-LNK-10 limit locks the link (0.843718ms)
+✔ REQ-LNK-11 rolled-back send counter is caught (0.408397ms)
+✔ REQ-LNK-11 zeroed body slice on send is caught (0.16516ms)
+✔ REQ-LNK-11 zeroed body slice on receive is caught (0.200802ms)
+✔ REQ-LNK-11 zeroed receive slice is caught (4.188441ms)
+✔ REQ-LNK-13 missing state fails closed (0.390291ms)
+✔ REQ-LNK-13 an engine can be created over unreadable state; it fails closed later (0.638056ms)
+✔ engine and pad: independent pads do not authenticate each other (0.350431ms)
+✔ REQ-LNK-09 the fork table is implemented exactly (1.146735ms)
+✔ REQ-LNK-09 clone sends first, genuine sender is detected on its next accepted frame (7.245366ms)
+✔ REQ-LNK-09 genuine sender first, clone is detected on its second frame (5.291395ms)
+✔ REQ-LNK-09 lost frames do not raise an alarm (0.965111ms)
+✔ REQ-LNK-09 suspect link refuses all traffic (0.486444ms)
+✔ REQ-LNK-09 first frame on a half after the peer already accepted one (0.552927ms)
+✔ REQ-LNK-09 a fork frame's body is not released and the evidence is persisted (2.169321ms)
+✔ a hand-built LINK_ALARM frame with a wrong tag is BAD_TAG and changes nothing (0.592185ms)
+✔ REQ-LNK-03 encode then parse round trip (2.694159ms)
+✔ REQ-LNK-03 a header without prev round-trips with HAS_PREV clear (0.253086ms)
+✔ REQ-LNK-03 malformed frame is rejected before any pad access (3.585003ms)
+✔ REQ-LNK-03 body_len over the maximum is malformed; the empty and the short frame too (1.153202ms)
+✔ REQ-LNK-03 the encoder refuses what the parser would call malformed (0.458507ms)
+✔ constants: derived limits and the placeholder warning text (0.426785ms)
+✔ a frame is accepted by an engine built from the same pad only (smoke over MemoryStorage + createEngine) (0.708688ms)
+✔ Encode and decode round trip for every type (all 11, with variants) (2.28471ms)
+✔ The body layout is meta_len (big-endian) || meta || doc (0.183427ms)
+✔ The decoder refuses a wrong value type, a bad status pairing and a stray document (0.314058ms)
+✔ The document limit is 16,000,000 bytes (190.006681ms)
+✔ REQ-LNK-15 a clone that jumps to the last slice is detected by the genuine holder (4.970034ms)
+✔ REQ-LNK-15 a clone that jumps part of the way stops both sides (3.09412ms)
+✔ REQ-LNK-15 a stale frame from an honest history raises no alarm: b accepted a's latest frame and the same frame is delivered again (1.325542ms)
+✔ REQ-LNK-15 a stale frame from an honest history raises no alarm: a sent frames at counters 7 and 8, b accepted 8, then 7 arrives (4.081105ms)
+✔ REQ-LNK-15 a stale frame from an honest history raises no alarm: a sent three frames, b accepted only the first, and the first is replayed (1.045933ms)
+✔ REQ-LNK-15 a stale frame from an honest history raises no alarm: a crashed after S2 of a frame that was never sent, and an old frame is replayed (0.65475ms)
+✔ REQ-LNK-15 one notice per receive counter: 1,000 stale frames, one notice, one slice (22.026585ms)
+✔ REQ-LNK-15 a notice is rebuilt when rx.next has changed, and states the new value (4.074312ms)
+✔ REQ-LNK-15 two notices in a row are refused before any pad access, and a normal frame lifts the refusal (0.796373ms)
+✔ REQ-LNK-15 notices cannot be bounced between honest parties (54.481257ms)
+✔ REQ-LNK-15 no slice left for a notice: STALE_COUNTER with no notice and the state unchanged (0.692175ms)
+✔ REQ-LNK-15 a stale notice with a wrong body length is consumed and rejected (0.289399ms)
+✔ REQ-LNK-15 a notice when this side has sent nothing is a fork (0.349669ms)
+✔ REQ-LNK-15 a notice whose rx_next is at or below tx.last.counter is never a fork, whatever its last says (0.827305ms)
+✔ REQ-LNK-15 a sealed LINK_STALE frame is consumed and rejected, not read as a notice (0.264699ms)
+✔ REQ-LNK-15 a notice crash inside its send steps never reuses a slice and is rebuilt afterwards (2.432814ms)
+✔ REQ-LNK-01 RFC 8439 section 2.5.2 vector (1.83397ms)
+✔ REQ-LNK-01 RFC 8439 appendix A.3 vectors (1.682106ms)
+✔ REQ-LNK-01 differential test against libsodium and a BigInt reference (1920.490111ms)
+✔ REQ-LNK-01 the reference agrees with the RFC vector (the oracle itself is sound) (0.562697ms)
+✔ REQ-LNK-01 an all-zero key gives an all-zero tag for different messages (why REQ-LNK-11 exists) (0.158679ms)
+✔ REQ-LNK-01 rejects a key that is not 32 bytes (0.493001ms)
+✔ REQ-LNK-02 equal tags (0.777155ms)
+✔ REQ-LNK-02 a single differing bit at any position is detected (0.155791ms)
+✔ REQ-LNK-02 all 128 single-bit differences are detected (0.287205ms)
+✔ REQ-LNK-02 tags of the wrong length are refused (0.503166ms)
+✔ a body goes only after the endpoint has shown the reply token: GET /v1/links first, then the request (49.833143ms)
+✔ a process that does not show the reply token never receives a body (56.175773ms)
+✔ a request without a body is one request, and its answer needs the reply token too (15.888148ms)
+✔ a missing or invalid endpoint file, or nothing listening, is null (4.467047ms)
+✔ a valid endpoint file is read (2.699242ms)
+✔ a missing endpoint file is null (2.339501ms)
+✔ every defect makes the endpoint file invalid (18.251898ms)
+✔ tokensEqual accepts equal tokens, in either case (0.396994ms)
+✔ tokensEqual refuses every single-character difference (1.003367ms)
+✔ tokensEqual refuses a missing, short, long or non-hex value, even against itself (0.272725ms)
+✔ the reply token is not the call token (0.196693ms)
+✔ REQ-PAD-10 an endpoint file with a group or other permission bit is no endpoint (POSIX) (4.53836ms)
+✔ REQ-PAD-10 an endpoint file in a directory that group or others can write is no endpoint (POSIX) (1.632135ms)
+✔ isDirectoryPrivate: a directory that is there is private; one that is missing is not private on POSIX (0.695752ms)
+✔ isDirectoryPrivate: true unless group or others can write (POSIX) (0.906093ms)
+✔ REQ-PAD-04 a rename refused with EPERM while another process took the lock is reported held, not leaked (6.184785ms)
+✔ REQ-PAD-04 a rename refused with EACCES while another process took the lock is reported held, not leaked (1.888669ms)
+✔ REQ-PAD-04 a rename refused with EBUSY while another process took the lock is reported held, not leaked (1.507747ms)
+✔ REQ-PAD-04 a rename that keeps failing ends as held (LockedError), never as the OS error (4.620906ms)
+✔ REQ-PAD-04 a transient rename refusal is re-checked and the takeover then succeeds (3.492526ms)
+✔ REQ-PAD-04 any other rename error is not swallowed (1.85906ms)
+✔ REQ-PAD-04 the lock is never deleted during a takeover: it exists at every step until the rename (3.287607ms)
+✔ REQ-PAD-04 the lock is read again after the takeover file is created, and a changed lock aborts the takeover (1.947295ms)
+✔ REQ-PAD-04 a creation that fails with EPERM twice is retried after pauses of 1 and 2 ms (1.045802ms)
+✔ REQ-PAD-04 a read that fails on every attempt is held with osCode, after 12 reads and the listed pauses (1.046654ms)
+✔ REQ-PAD-04 a rename that fails on every attempt is held with osCode EBUSY and leaves no takeover or temporary file (6.137179ms)
+✔ REQ-PAD-04 holds retries a failing read and is false when every read fails; release then leaves the file (1.55442ms)
+✔ REQ-PAD-04 any other error code during a read is thrown at once, with no pause (3.831044ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: no lock; the exclusive creation of lock fails with EPERM twice (5.151987ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: a lock naming a live process; the read of lock fails with EPERM 3 times (1.032937ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: a stale lock; the read of lock fails with EACCES once (1.404712ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: a stale lock; the read of lock fails with EBUSY once (4.178116ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: a stale lock; the exclusive creation of lock.takeover fails with EPERM once (2.36438ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: a stale lock replaced by a live process during the first attempt; the second read, holding lock.takeover, fails with EPERM once (1.55957ms)
+✔ REQ-PAD-04 a sharing error ends the attempt and the next one judges the lock afresh: a stale lock; the rename over lock fails with EBUSY twice (1.858277ms)
+✔ REQ-PAD-04 a sharing error that does not end is held with the code, never the operating system's error: the exclusive creation of lock fails with EPERM, the lock exists (1.03967ms)
+✔ REQ-PAD-04 a sharing error that does not end is held with the code, never the operating system's error: the read of lock fails with EACCES, the lock is stale (1.0048ms)
+✔ REQ-PAD-04 a sharing error that does not end is held with the code, never the operating system's error: the rename over lock fails with EBUSY, the lock is stale (8.67388ms)
+✔ REQ-PAD-04 any other error is a real failure thrown at once: the exclusive creation of lock fails with EIO (2.033429ms)
+✔ REQ-PAD-04 any other error is a real failure thrown at once: the exclusive creation of lock fails with ENOENT (1.95431ms)
+✔ REQ-PAD-04 any other error is a real failure thrown at once: the read of lock fails with EIO (4.538679ms)
+✔ REQ-PAD-04 any other error is a real failure thrown at once: the rename over lock fails with ENOSPC (1.020291ms)
+✔ REQ-PAD-04 a takeover whose lock.takeover cannot be deleted still holds the lock (1.627997ms)
+✔ REQ-PAD-04 a delete that Windows keeps refusing leaves the lock and throws nothing (0.760331ms)
+✔ REQ-PAD-04 a lock its holder cannot read is not shown as held, and release throws nothing and leaves it (0.981403ms)
+✔ REQ-PAD-04 many processes contend for one lock, on the real file system (1603.443889ms)
+✔ REQ-PAD-04 a lock is exclusive and names its owner (5.53313ms)
+✔ REQ-PAD-09 a lock file has mode 0600 (POSIX) (1.625482ms)
+✔ REQ-PAD-04 a lock held by another live process is refused (21.356163ms)
+✔ REQ-PAD-04 a stale lock is replaced, never deleted, and the takeover file is gone afterwards (85.057705ms)
+✔ REQ-PAD-04 a lock file with empty or unreadable content counts as held and is left untouched (3.752658ms)
+✔ REQ-PAD-04 a takeover in progress by another process makes this one fail and leaves the lock alone (128.598796ms)
+✔ REQ-PAD-04 the takeover file is removed even when the takeover fails part way (307.318312ms)
+✔ REQ-PAD-04 holds() is false once the lock names another process, and release leaves it alone (362.298894ms)
+✔ REQ-PAD-04 holds() is false when the lock file is gone or empty (1.056104ms)
+✔ REQ-PAD-04 of eight processes started together, exactly one takes the lock (no lock) (1334.093973ms)
+✔ REQ-PAD-04 of eight processes started together, exactly one takes the lock (a lock naming a dead process) (664.037667ms)
+✔ REQ-PAD-04 a takeover file left by a crash fails the takeover and the error names the file and what to do (141.331122ms)
+✔ REQ-PAD-04 the ordinary held and empty cases do not mention a takeover file (1.018193ms)
+✔ The blocked list matches this Node: every listed port is refused as a bad port (85.563662ms)
+✔ The blocked list matches this Node: ports not on the list, each with a server this test started, are not refused as a bad port (658.893404ms)
+✔ The blocked list matches this Node: every port 1 to 65535 asked through a refusing dispatcher, the listed ones as a bad port and the others as CHITPAD_PROBE (16374.643437ms)
+✔ isFetchBlockedPort is membership of the list (0.155251ms)
+✔ bindUnblocked: a free port is returned at once, and a blocked one named outright is refused before any bind (0.739934ms)
+✔ bindUnblocked: with port 0 it binds again while the port handed out is blocked, releasing each (0.098077ms)
+✔ bindUnblocked: gives up after 50 re-binds (0.15487ms)
+✔ REQ-PAD-05 two parties exchange an authenticated frame and a sealed frame (697.752488ms)
+✔ REQ-PAD-01 invalid pad directory is refused at registration: a2b.pad one byte short (328.465784ms)
+✔ REQ-PAD-01 invalid pad directory is refused at registration: pad.json missing the entropy field (272.091209ms)
+✔ REQ-PAD-01 invalid pad directory is refused at registration: owner that does not match the manager's party (64.138044ms)
+✔ REQ-PAD-01 invalid pad directory is refused at registration: link_id that is not a.b.epoch of its own a and b (61.226705ms)
+✔ REQ-PAD-01 invalid pad directory is refused at registration: no state.json (45.814863ms)
+✔ REQ-PAD-01 registration rejects a body that is not JSON, has no pad_dir, or names a missing directory (62.321488ms)
+✔ REQ-PAD-05 registering the same directory again returns the same link with 200 (138.380587ms)
+✔ REQ-PAD-05 a second directory carrying a registered link id is LINK_EXISTS (78.928401ms)
+✔ REQ-PAD-05 unknown route and wrong method (85.109005ms)
+✔ REQ-PAD-05 an unexpected storage failure is reported and the link recovers (150.576856ms)
+✔ REQ-PAD-05 unknown link (44.507991ms)
+✔ REQ-PAD-05 send validates type, sealed and size (136.421811ms)
+✔ REQ-PAD-05 a frame for another link is MALFORMED (108.851922ms)
+✔ REQ-PAD-05 engine results map to HTTP responses (557.522349ms)
+✔ REQ-PAD-05 clone, alarm and inactive link results (627.305717ms)
+✔ REQ-PAD-05 an erased slice locks the link, an exhausted pad is refused, damaged state is a 500 (233.060792ms)
+✔ REQ-PAD-02 unusable state fails closed through the API: deleted (125.695017ms)
+✔ REQ-PAD-02 unusable state fails closed through the API: truncated to half its length (128.294436ms)
+✔ REQ-PAD-02 unusable state fails closed through the API: valid JSON with tx.next = -1 (91.883211ms)
+✔ REQ-PAD-02 unusable state fails closed through the API: valid JSON with tx.erased_to greater than tx.next (133.637225ms)
+✔ REQ-PAD-02 the link state survives a restart of the manager (480.041357ms)
+✔ REQ-PAD-03 starting a manager runs recovery before any request is served (177.744703ms)
+✔ REQ-PAD-04 a pad directory locked by another live process is unavailable at startup (346.768501ms)
+✔ REQ-PAD-06 gauge reflects use (386.325823ms)
+✔ REQ-PAD-06 low gauge (42.668745ms)
+✔ REQ-PAD-06 placeholder pad is labelled (113.597235ms)
+✔ REQ-PAD-06 a placeholder link registered at run time is labelled (82.314169ms)
+✔ REQ-PAD-07 the source tree never copies a pad file (60.082974ms)
+✔ REQ-PAD-10 a send without the call token, or with a wrong one, is refused and spends no slice (124.565896ms)
+✔ REQ-PAD-08 a send with an Origin header, of any value, is refused and spends no slice (51.333176ms)
+✔ REQ-PAD-08 a send with a wrong Host header is refused and spends no slice (199.831119ms)
+✔ REQ-PAD-10 only the exact path /health is exempt from the capability (58.353734ms)
+✔ REQ-PAD-04 the pad manager names the code of a pad lock it could not take at startup (1013.121158ms)
+✔ REQ-PAD-10 a start publishes endpoint.json with this start's tokens and spends one start slice (31.91229ms)
+✔ REQ-PAD-10 each start has other tokens and the used slices are never reused (86.343783ms)
+✔ REQ-PAD-10 a start with no usable capability pad fails and serves nothing (30.117074ms)
+✔ REQ-PAD-10 a crash between persisting and serving wastes a slice and reuses none (58.465634ms)
+✔ REQ-PAD-10 a placeholder capability pad makes the manager log the warning (85.93292ms)
+✔ REQ-PAD-10 no log line or reply carries a token (87.930178ms)
+✔ REQ-PAD-10 a request without the call token, or with a wrong one, is refused 403 and carries no reply token (58.406074ms)
+✔ REQ-PAD-10 every admitted answer carries the reply token, errors included (81.709006ms)
+✔ REQ-PAD-10 GET /health needs no call token and carries no reply token (109.634415ms)
+✔ REQ-PAD-08 a Host header other than 127.0.0.1:<port> is refused, token or not (45.329262ms)
+✔ REQ-PAD-08 any Origin header is refused, and Sec-Fetch-Site other than none (55.745248ms)
+✔ REQ-PAD-08 no response carries a CORS header and an OPTIONS request is refused (77.609376ms)
+✔ REQ-PAD-08 a POST with the wrong content type is refused 415 before its body is used (162.910756ms)
+✔ REQ-PAD-08 the data directory and the registry are private (90.027534ms)
+✔ REQ-PAD-09 a pad file with group or other permission bits is refused (POSIX) (289.008754ms)
+✔ REQ-PAD-10 the CLI exits 4 for an unusable capability pad and says why, and help names it (1067.440568ms)
+✔ REQ-PAD-10 the CLI run function reports exit 0 after a stop and removes endpoint.json (43.326116ms)
+✔ REQ-PAD-04 a link whose pad lock stops naming this manager is no longer served (100.899645ms)
+✔ REQ-PAD-09 a capability file or a data directory that group or others can reach is refused with exit 4 (POSIX) (3157.854874ms)
+✔ REQ-PAD-09 a private data directory with private capability files starts (POSIX positive control) (55.770649ms)
+✔ REQ-PAD-10 an endpoint.json left by an earlier run is deleted as soon as the lock is held, before any new one is written (35.228672ms)
+✔ REQ-PAD-10 a start that does not get the lock leaves the running manager's endpoint.json alone (53.971204ms)
+✔ REQ-PAD-03 help text carries the flash caveat and never claims secure erasure (804.154991ms)
+✔ REQ-PAD-04 help lists no option that sets a host or bind address (660.772128ms)
+✔ usage errors exit 2 and start nothing (1940.912612ms)
+✔ REQ-PAD-04 a second manager on the same data directory exits 3 and the first keeps serving (2508.4804ms)
+✔ REQ-PAD-02 state survives a kill without warning (real process) (2067.570414ms)
+✔ REQ-PAD-04 an orderly stop releases the locks and exits 0 (97.182909ms)
+✔ REQ-PAD-04 a port that fetch refuses is exit 2: nothing bound, no endpoint.json, no lock (3191.617506ms)
+✔ REQ-PAD-04 with --port 0 a first bind on a port fetch refuses is undone and the manager binds again (76.046158ms)
+✔ REQ-PAD-04 stale data directory lock is taken over by a starting manager (191.872488ms)
+✔ REQ-PAD-04 a second manager on the same data directory is refused and the first keeps serving (70.320241ms)
+✔ REQ-PAD-04 a pad directory locked by a live process cannot be registered, and releasing it makes it available (148.217426ms)
+✔ REQ-PAD-04 a pad manager started on a data directory whose padmgr.lock is zero bytes exits 3 and leaves the file empty (861.896666ms)
+✔ REQ-PAD-02 state survives a kill between operations (328.703994ms)
+✔ REQ-PAD-02 writeState leaves no temporary file and a state that parses (42.686425ms)
+✔ REQ-PAD-02 leftover temporary file is ignored and deleted (6.076487ms)
+✔ REQ-PAD-02 unusable state fails closed: deleted (15.567066ms)
+✔ REQ-PAD-02 unusable state fails closed: truncated to half its length (15.975663ms)
+✔ REQ-PAD-02 unusable state fails closed: valid JSON with tx.next = -1 (34.613564ms)
+✔ REQ-PAD-02 unusable state fails closed: valid JSON with tx.erased_to greater than tx.next (11.706186ms)
+✔ REQ-PAD-02 readState rejects every malformed field (0.771413ms)
+✔ REQ-PAD-03 used slices are zero on disk after a sealed send (63.137557ms)
+✔ REQ-PAD-03 a receive zeroes the slices it used on the receive half (42.34605ms)
+✔ REQ-PAD-03 recovery zeroes slices left by a crash (107.162684ms)
+✔ REQ-PAD-02/03 a crash after the counter write never reuses a slice, and recovery erases what was spent (630.492668ms)
+✔ REQ-PAD-02 a crash between the temporary write and the rename leaves the old state in force (42.683033ms)
+✔ REQ-PAD-01 provisioned directory has the specified files and sizes (71.724266ms)
+✔ REQ-PRV-01 pad is the XOR of its sources (88.811921ms)
+✔ REQ-PRV-01 chunks and halves line up when a chunk straddles the middle of the pad (193.706295ms)
+✔ REQ-PRV-01 initial state is written (67.628327ms)
+✔ REQ-PRV-01 option values are validated (13.650211ms)
+✔ REQ-PRV-02 no default source (6.389284ms)
+✔ REQ-PRV-02 placeholder pad is labelled at creation (93.609858ms)
+✔ REQ-PRV-02 placeholder mixed with a file source takes the better class (107.964111ms)
+✔ REQ-PRV-02 placeholder given twice is refused (1.523258ms)
+✔ REQ-PRV-02 a source returns exactly n bytes, and the sources parse (0.591594ms)
+✔ REQ-PRV-03 short source aborts (17.368667ms)
+✔ REQ-PRV-03 missing source file (4.076787ms)
+✔ REQ-PRV-03 a failed run leaves no file in either output directory (7.743312ms)
+✔ REQ-PRV-03 file source is zeroed after use, and a consumed source is refused (106.570771ms)
+✔ REQ-PRV-04 an unsafe output location is refused before any source byte is read (38.512964ms)
+✔ REQ-PRV-04 the two copies are identical (107.134212ms)
+✔ REQ-PRV-04 unsafe output locations are refused (11.464093ms)
+✔ REQ-PRV-04 a write that does not verify is rejected (90.334129ms)
+✔ REQ-PAD-03 help text carries the flash caveat and never claims secure erasure (0.214303ms)
+✔ the built command runs as a process and prints the placeholder warning to stderr (401.17548ms)
+✔ no entropy byte reaches any output (138.702953ms)
+✔ REQ-PRV-03 the same file given twice is refused with exit 2 and nothing is written (15.292569ms)
+✔ REQ-PRV-03 the same file under another spelling of its path is refused too (3.857702ms)
+✔ REQ-PRV-03 a copy of a source is refused with exit 3 and nothing is left (49.206976ms)
+✔ REQ-PRV-03 an all-zero output block is refused with exit 3 and nothing is left (20.775842ms)
+✔ REQ-PAD-09 provisioned files are private (POSIX) (57.98004ms)
+✔ REQ-PRV-05 a capability pad is written once, private, and labelled (24.593964ms)
+✔ REQ-PRV-05 an existing capability pad is not overwritten (48.685563ms)
+✔ REQ-PRV-05 a capability pad is the XOR of its sources, and the file sources are zeroed (44.115204ms)
+✔ REQ-PRV-05 link options are refused with --capability, and nothing is written (3.880535ms)
+✔ REQ-PRV-05 usage errors: missing options, bad starts, link-only runs with capability options (87.824155ms)
+✔ REQ-PRV-05 the three refusals of REQ-PRV-03 apply to the capability pad (31.03188ms)
+✔ REQ-PRV-05 a short source aborts and leaves no file (19.882539ms)
+✔ REQ-PRV-05 a write that does not verify is rejected with exit 4 and the files are deleted (32.385471ms)
+✔ REQ-PRV-05 the help text names the capability mode and keeps the flash caveat (0.180593ms)
+✔ Health (71.244342ms)
+✔ Invalid body is rejected with an authenticated answer (10 examples) (128.19809ms)
+✔ Unknown type (10.375389ms)
+✔ A type only a witness sends is not handled (3.305062ms)
+✔ HELLO is answered with HELLO_ACK echoing n and naming the witness (16.784963ms)
+✔ Unenrolled link is refused (7.490778ms)
+✔ Re-sending the same act is idempotent (44.201185ms)
+✔ Same act id with a different document (72.356267ms)
+✔ Assent that the witness must refuse (4 examples) (113.461493ms)
+✔ A third party learns nothing, and neither does a party about an act that does not exist (19.21536ms)
+✔ An assertion is not a signature (1.974752ms)
+✔ Only the named verifier gets the vouch (47.61244ms)
+✔ AUTH_ASSERT refusals (39.33537ms)
+✔ A frame the witness cannot authenticate costs no pad and is an HTTP error (9.144827ms)
+✔ A replayed frame is answered with a stale notice that costs one slice; a further replay costs nothing (REQ-LNK-15) (45.463567ms)
+✔ A request body over MAX_AUTH_BYTES + 16 is 413 (383.229968ms)
+✔ A gap is logged as one JSON line (14.721999ms)
+✔ A clone frame at an already used counter is answered with the stale notice, which alice consumes without a fork (38.677682ms)
+✔ Pad manager refusals map to witness responses (14 examples) (124.276392ms)
+✔ Routes: NOT_FOUND and METHOD_NOT_ALLOWED (12.164607ms)
+✔ Record store round trip, with keys that are not file-name safe (18.020029ms)
+✔ Enrollment table: a later epoch replaces an earlier one (20.036096ms)
+✔ Server over HTTP with the HTTP pad port: health, a frame, an oversize body; the record file holds the document (502.10269ms)
+✔ Command line: help, usage errors, enroll (41.757195ms)
+✔ An earlier epoch does not replace a later one (74.162195ms)
+✔ REQ-PAD-08 the witness refuses at the door, before its pad manager is asked (41.962741ms)
+✔ The witness reaches its pad manager through the endpoint file, which it reads for every request (80.928227ms)
+✔ REQ-PAD-10 the pad port treats a missing endpoint, a missing or wrong reply token and a refused call as no answer (45.389594ms)
+✔ REQ-WIT-11 a second witness node on the same data directory exits 3 and the first keeps serving (1367.445905ms)
+✔ REQ-WIT-11 a stale witness.lock does not block a node (651.925951ms)
+✔ REQ-WIT-11 enrollment works while the node runs, one at a time (414.468647ms)
+✔ REQ-WIT-11 enroll exits 3 while another enroll holds enroll.lock, and a stale one is taken over (112.336366ms)
+✔ REQ-WIT-11 a witness node whose lock was replaced stops recording (71.08155ms)
+✔ REQ-PAD-09 witness records and the enrollment table are private (POSIX) (43.775338ms)
+✔ REQ-PAD-10 a process on the dead pad manager's port receives no request body from the witness (23.97071ms)
+✔ REQ-PAD-10 against the real fake the witness proves first, then sends: GET /v1/links before every body (48.679546ms)
+✔ --padmgr-dir is resolved to an absolute path once: the port keeps working after the working directory changes (12.710793ms)
+✔ REQ-PAD-09 serve and enroll exit 2 on a data directory that group or others can write (POSIX) (12.932791ms)
+✔ REQ-WIT-03 serve on a port that fetch refuses is exit 2, with no lock taken and nothing bound (11.710516ms)
+✔ REQ-WIT-03 listen on port 0 undoes a bind that lands on a port fetch refuses and binds again (5.892646ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 413 BODY_TOO_LARGE (30.013964ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 403 FORBIDDEN, foreign Host, Content-Length 5000 (21.667101ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 415 UNSUPPORTED_MEDIA_TYPE (42.884094ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 403 FORBIDDEN, chunked, no Content-Length (40.402272ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 503 WITNESS_LOCKED (4.784378ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 405 METHOD_NOT_ALLOWED, PUT with a body (4.42753ms)
+✔ REQ-WIT-03 an answer that leaves the body unread closes the connection: 200, GET /health with a body (4.591863ms)
+✔ REQ-WIT-03 an answer with nothing unread keeps the connection: GET /health, no body (5009.058506ms)
+✔ REQ-WIT-03 an answer with nothing unread keeps the connection: GET /health, foreign Host, no body (5090.248197ms)
+✔ REQ-WIT-03 an answer with nothing unread keeps the connection: POST of a malformed frame read in full (5010.298853ms)
+✔ REQ-DRL-11 Liar vouches for a session never asserted: NOT_AUTHENTICATED, vouches 1, w3 ASSERTED, the other four NO_ASSERTION (13543.882811ms)
+✔ REQ-DRL-11 Liar denies an assertion: assert recorded 5 and exit 0; check AUTHENTICATED with vouches 4, w3 NO_ASSERTION (17560.17966ms)
+▶ REQ-DRL-11 stale vouch, then the closed session
+  ✔ REQ-DRL-11 A vouch for another session does not count: NOT_AUTHENTICATED, vouches 0, w3 UNREACHABLE with hint BAD_ECHO (2852.30977ms)
+  ✔ REQ-DRL-11 A closed session is not asked about again: SESSION_NOT_OPEN, no witness contacted, no slice spent (262.912051ms)
+✔ REQ-DRL-11 stale vouch, then the closed session (10330.752575ms)
+✔ REQ-DRL-12 Two colluding witnesses cannot authenticate: NOT_AUTHENTICATED, vouches 2 (5820.779366ms)
+✔ REQ-DRL-12 Three colluding witnesses can authenticate (the stated limit): AUTHENTICATED, vouches 3 (4253.195455ms)
+✔ REQ-DRL-12 Three witnesses that deny block authentication (the limit on liveness): assert recorded 5, check NOT_AUTHENTICATED with vouches 2 (2716.040088ms)
+✔ REQ-DRL-13 Authentication with one witness lying and one offline: assert recorded 4 (w5 UNREACHABLE), check AUTHENTICATED with vouches 3 (2468.429332ms)
+✔ REQ-DRL-09 A local process that cannot read the endpoint file gets nothing: 403 FORBIDDEN, no reply token, no slice spent, nothing registered (11067.684729ms)
+✔ REQ-DRL-09 A token of an earlier start, and the reply token in place of the call token, are refused by the restarted manager (14799.431644ms)
+✔ REQ-DRL-09 A process on the pad manager's port cannot feed a witness: 503 PADMGR_UNAVAILABLE, nothing recorded (9208.644252ms)
+✔ REQ-DRL-09 (D-SLC-07) A process on a dead pad manager's port, behind a left-over endpoint.json, receives no request body from a witness or a client command (6307.923286ms)
+✔ REQ-DRL-09 A web page cannot reach it either: the right call token with an Origin, a foreign Host or a cross-site fetch is 403 FORBIDDEN (4906.10844ms)
+✔ REQ-DRL-08 A clone at the last slice is detected by the genuine holder (18708.624073ms)
+✔ REQ-DRL-08 A clone that jumps part of the way stops both sides (15959.516277ms)
+✔ REQ-DRL-04 Clone is flagged at the genuine holder's next exchange: the stale notice on the first request, then the alarm (17864.615866ms)
+✔ REQ-DRL-04 Clone is flagged: the wire sequence is a 200 stale notice, CLONE_DETECTED with an alarm frame at alice, then w1 stops too (15880.495341ms)
+✔ REQ-DRL-04 A clone with a stale counter is refused without an alarm: 200 with a stale notice, w1 reports the link ACTIVE, and the notice makes the clone's own pad manager report CLONE_DETECTED (9545.904428ms)
+✔ cloneLink names a link the restarted manager could not take back (6154.592999ms)
+✔ REQ-DRL-06 Frame created, sender dies before transmitting (15070.404691ms)
+✔ QA plan 3: no slice keys two frames, no frame is accepted twice, no false SUSPECT_CLONE (400 sequences, crashes and reordering) (11532.730285ms)
+✔ REQ-LNK-15, ledger C-15: notices delivered, dropped, replayed and bounced never raise a false alarm and never exceed 2n + 2 per party (1,000 sequences) (42499.434801ms)
+✔ REQ-LNK-15 Notices cannot be bounced between honest parties: after 1,000 rounds of replays and ferried notices neither side has built more than 4 (32.629459ms)
+✔ REQ-DRL-03 Signing, verification and dispute all succeed: signing exits 0 (14406.980866ms)
+✔ REQ-DRL-03 verify with --doc D is CONFIRMED with receipts 3 (1204.044286ms)
+✔ REQ-DRL-03 dispute with --doc D is UPHELD with match 3 and unreachable 1 (1667.770241ms)
+✔ REQ-DRL-10 Second witness node, second pad manager, second client command (35937.36898ms)
+✔ REQ-WIT-11 Of several client commands started together, sequences never repeat: eight auth-open commands (756.455554ms)
+✔ CLONE_DETECTED without an alarm frame (send half exhausted) -> 423 LINK_NOT_ACTIVE (12546.723525ms)
+✔ PEER_ALARM -> 423 LINK_NOT_ACTIVE: an alarm frame from alice reaches a witness whose own pad was cloned (4550.928618ms)
+✔ ERASED_SLICE -> 423 LINK_NOT_ACTIVE: the witness's copy of the authentication slice is all zero (2532.332951ms)
+✔ INVALID_STATE -> 503 PADMGR_UNAVAILABLE: the link is listed as INVALID_STATE and nothing else is damaged (2885.437262ms)
+✔ INTERNAL -> 503 PADMGR_UNAVAILABLE, and the link recovers once the fault is gone (641.799858ms)
+✔ REQ-DRL-05 Replay of a request to a witness: a stale notice costing one slice, one record, receive counter and rejects unchanged, link ACTIVE; a third copy costs nothing (13711.219743ms)
+✔ REQ-DRL-05 Replay of a witness's answer to a person: 409 STALE_COUNTER with a notice frame at bob's pad manager, link ACTIVE (1725.966379ms)
+✔ REQ-DRL-14 One corrupt issuer of three: verify is PENDING with receipts 2 (exit 1); the dispute is UPHELD with match 2, unreachable 0 (24982.863439ms)
+✔ REQ-DRL-14 One corrupt issuer and one issuer offline: the dispute is INCONCLUSIVE (match 1, unreachable 1), never REFUTED (14025.569743ms)
+✔ REQ-DRL-14 Two corrupt issuers of three, that is k - 1 (the stated limit): the dispute is REFUTED with match 1, unreachable 0 (8543.174997ms)
+✔ REQ-DRL-07 Two colluding witnesses cannot forge a confirmation: verify is PENDING with receipts 2 (13910.271196ms)
+✔ REQ-DRL-07 Two colluding witnesses can frame a signer in a dispute: UPHELD with match 2 (the stated limit, ledger C-09) (2169.476977ms)
+✔ REQ-DRL-01 Liar alters the document in its receipt: CONFIRMED with receipts 4, conflict_seen true, w3 RECORDED in a different group (16070.161602ms)
+✔ REQ-DRL-01 Liar denies in a dispute: UPHELD with match 4 (15632.632174ms)
+✔ REQ-DRL-01 Liar invents an act: verify is PENDING with receipts 1 and the dispute is REFUTED with match 1 (8531.48817ms)
+✔ REQ-DRL-01 Liar stays silent: signing reports recorded 4 and exit 0 (15151.050994ms)
+✔ REQ-DRL-02 and REQ-WIT-09: w5 is not running; signing reports recorded 4 within 15 seconds, w5 UNREACHABLE, exit 0 (16661.862967ms)
+✔ REQ-WIT-05 Nobody asserted: NOT_AUTHENTICATED, vouches 0, exit 1 (14928.031934ms)
+✔ REQ-WIT-05 A session cannot be reused: the second check is NOT_AUTHENTICATED and spends no pad (5580.901534ms)
+✔ REQ-WIT-05 an unknown session is NOT_AUTHENTICATED without contacting any witness (759.536553ms)
+✔ REQ-WIT-04 Mismatched pad copies fail enrollment: w2 enrolled false, the others true, exit 1 (11759.506078ms)
+✔ the person whose pads match is unaffected: bob enrolls with all five (2920.541556ms)
+✔ REQ-PAD-05 a sends "hello" unsealed and b receives it; b sends 1,000 bytes sealed and a receives them (2093.472988ms)
+✔ REQ-PAD-07 No pad bytes in output: no 16 consecutive pad bytes, as hex or base64, in either manager's stdout or stderr (67.907317ms)
+▶ the skip reader of "No unexplained skips"
+  ✔ it names a skip with an unknown reason, a skip with none, and accepts the known ones (1.487139ms)
+  ✔ it reads colored output (FORCE_COLOR in the user's environment) the same way, and still names an unknown reason (0.337698ms)
+  ✔ the nested environment yields uncolored output even when the parent forces colors (439.350415ms)
+✔ the skip reader of "No unexplained skips" (442.571ms)
+▶ gate on a clean clone
+  ✔ fresh clone: npm ci succeeds and there is no dist directory (7197.82801ms)
+  ✔ REQ-SLC-01 Tests run from source without a build: npm test exits 0 (71299.966852ms)
+  ✔ REQ-SLC-03 No unexplained skips: every test the nested run skipped gives one of the two known reasons (0.712119ms)
+  ✔ REQ-SLC-03 Gate passes on a clean clone: build, typecheck, lint, test each exit 0, in that order (62560.215756ms)
+  ✔ REQ-SLC-03 Built binaries start: each of the four built binaries answers --help with exit 0 and its usage (311.338468ms)
+  ✔ REQ-LED-07 Lint fails when the core rule fails: a core file importing node:crypto makes npm run lint exit non-zero (3896.090387ms)
+✔ gate on a clean clone (145267.068879ms)
+✔ REQ-PAD-04 Second manager on the same data directory refuses to start: exit 3, the first keeps serving (1034.791756ms)
+✔ REQ-PAD-04 A pad directory cannot be registered with two managers: the second answers 423 PAD_LOCKED (2206.015141ms)
+✔ REQ-PAD-04 Of several managers started together, exactly one wins: eight managers, no padmgr.lock (3 rounds) (7343.761033ms)
+✔ REQ-PAD-04 Of several managers started together, exactly one wins: eight managers, a padmgr.lock naming a process that is not running (3 rounds) (9446.278414ms)
+✔ REQ-PAD-02 State survives a kill between operations (3089.271709ms)
+✔ REQ-WIT-09 One retry after a lost reply: DUPLICATE, and alice's link with the witness advanced by 2 (12644.36928ms)
+✔ REQ-WIT-09 No retry after an authentication failure: UNREACHABLE, and the link advanced by 1 (15959.326361ms)
+✔ REQ-WIT-04 Enrollment round trip: enroll-confirm, five witnesses enrolled, each link at tx_next 1 and rx_next 1 (16865.835414ms)
+✔ REQ-WIT-05 Successful authentication: bob opens, alice asserts, bob checks (5757.541536ms)
+✔ REQ-WIT-06 Signing with all witnesses up: recorded 5, exit 0, 2,000-byte document (1529.247821ms)
+✔ REQ-WIT-06 and REQ-WIT-10: each witness holds one record with the exact document, unchanged in clear on disk (1.063393ms)
+✔ REQ-WIT-07 Verification after signing: CONFIRMED, receipts 5, conflict_seen false, --out file byte-identical (1479.230079ms)
+✔ REQ-WIT-08 Counterparty's claim is upheld: bob disputes with D, UPHELD, match 5 (1216.09273ms)
+✔ REQ-WIT-08 Signer checks a document she never signed: REFUTED, match 0, five DIFFERENT (905.528735ms)
+✔ REQ-SLC-04 every pad manager stderr contains PLACEHOLDER_ENTROPY_WARNING (1.015772ms)
+✔ REQ-SLC-04 seven capability pads of 64 starts, each used once by its pad manager and zeroed where used (1.617788ms)
+✔ REQ-SLC-04 npm run lint:core exits 0 on the same commit (2086.990544ms)
+▶ REQ-LED-08 The slice runs with primitives trapped
+  ✔ every flow of REQ-SLC-04 gives its result, and the trap log is empty (31074.918203ms)
+✔ REQ-LED-08 The slice runs with primitives trapped (31076.050171ms)
+▶ REQ-LED-08 The trap bites
+  ✔ a script that calls crypto.getRandomValues(new Uint8Array(8)) exits non-zero and the evidence is there (700.848859ms)
+  ✔ a script that calls require('node:crypto').createHash('sha256') exits non-zero and the evidence is there (596.62267ms)
+  ✔ a script that calls Math.random() exits non-zero and the evidence is there (787.923471ms)
+  ✔ a script that calls process.getBuiltinModule('node:crypto').randomBytes(8) exits non-zero and the evidence is there (510.452276ms)
+  ✔ a script that calls import { createHash } from 'node:crypto', then createHash('sha256') exits non-zero and the evidence is there (479.003185ms)
+  ✔ a script that calls new Function('return 1')() exits non-zero and the evidence is there (570.886429ms)
+  ✔ a script that calls crypto.randomUUID() exits non-zero and the evidence is there (520.85741ms)
+  ✔ a script that calls crypto.subtle.digest('SHA-256', new Uint8Array(1)) exits non-zero and the evidence is there (407.723909ms)
+  ✔ a script that calls new WebAssembly.Module(bytes) exits non-zero and the evidence is there (293.975171ms)
+  ✔ a script that calls WebAssembly.validate(bytes) exits non-zero and the evidence is there (299.463388ms)
+  ✔ a script that calls process.getBuiltinModule('node:sqlite') and its randomblob() exits non-zero and the evidence is there (340.865113ms)
+  ✔ a script that calls process.binding('crypto') exits non-zero and the evidence is there (468.69373ms)
+  ✔ a script that calls setTimeout(c['randomFill' + 'Sync'], 0, buf), a trapped primitive handed to a timer exits non-zero and the evidence is there (565.395372ms)
+  ✔ a script that calls URL.createObjectURL(new Blob([])) exits non-zero and the evidence is there (267.391503ms)
+  ✔ a script that calls await new Response('a=1', a form content type).formData() exits non-zero and the evidence is there (303.560832ms)
+  ✔ a script that calls await new Request(url, a form body and content type).formData() exits non-zero and the evidence is there (293.734741ms)
+  ✔ a script that calls new Response(new FormData()), the route to the multipart boundary exits non-zero and the evidence is there (243.782385ms)
+  ✔ a script that calls mkdtempSync(prefix), imported from 'node:fs' exits non-zero and the evidence is there (523.00446ms)
+  ✔ a script that calls await mkdtemp(prefix), imported from 'node:fs/promises' exits non-zero and the evidence is there (298.160091ms)
+  ✔ a script that calls require('node:crypto').getRandomValues(new Uint8Array(8)) exits non-zero and the evidence is there (441.25591ms)
+  ✔ a script that calls getRandomValues(new Uint8Array(8)), imported from 'node:crypto' exits non-zero and the evidence is there (419.188306ms)
+  ✔ a script that calls new WebSocket('ws://127.0.0.1:1') exits non-zero and the evidence is there (354.510051ms)
+  ✔ a script that calls new http.WebSocket(u), the constructor exported by node:http exits non-zero and the evidence is there (344.086443ms)
+  ✔ a script that calls new WebSocket(u), imported by name from 'node:http' exits non-zero and the evidence is there (362.714528ms)
+  ✔ a script that calls fs[k].prototype[c](prefix), with fs imported from 'node:fs', k = 'mkdtempSync', c = 'constructor' exits non-zero and the evidence is there (273.923231ms)
+  ✔ a script that calls URL[k].prototype[c](new Blob([])), with k = 'createObjectURL', c = 'constructor' exits non-zero and the evidence is there (326.005228ms)
+  ✔ a script that calls new (require('node:crypto').Hash.prototype.constructor)('sha256') exits non-zero and the evidence is there (408.807165ms)
+  ✔ a script that calls new (Object.getPrototypeOf(require('node:crypto').Hash))('sha256') exits non-zero and the evidence is there (407.57939ms)
+  ✔ a script that calls require('node:crypto').ECDH.convertKey(an uncompressed P-256 point, 'prime256v1') exits non-zero and the evidence is there (235.78374ms)
+  ✔ a script that calls require('node:crypto').Certificate.verifySpkac(Buffer.from('')) exits non-zero and the evidence is there (236.332601ms)
+  ✔ a script that calls process.binding.prototype.constructor('fs') exits non-zero and the evidence is there (251.482695ms)
+  ✔ a script that calls inspect(URL[k], { showProxy: true }) with a custom inspect function on Object.prototype that keeps its this, k = 'create' + 'ObjectURL', then every kept function called with new Blob([]) exits non-zero and the evidence is there (219.063261ms)
+  ✔ a script that calls the same with fs['mkdtemp' + 'Sync'] from 'node:fs', each kept function called with a prefix in a scratch directory exits non-zero and the evidence is there (238.929541ms)
+  ✔ a script that calls the same with WebSocket imported from 'node:http', each kept function constructed with a ws: URL exits non-zero and the evidence is there (224.559823ms)
+  ✔ a script that calls with no import of node:util: an accessor at Object.prototype[Symbol.for(nodejs.util.inspect.custom)] that keeps its this, console.log(randomBytes) with stdout discarded, then every kept function called with 8 and its result printed as hex exits non-zero and the evidence is there (346.552083ms)
+  ✔ a script that calls the same accessor, inspect(require('node:crypto').createHash) with default options, then every kept function called with 'sha256' and the digest of 'a' printed exits non-zero and the evidence is there (474.731472ms)
+  ✔ a script that calls require('node:crypto').Certificate.prototype.verifySpkac(Buffer.from('')) exits non-zero and the evidence is there (277.657354ms)
+  ✔ a script that calls require('node:crypto').Certificate.prototype.exportPublicKey(Buffer.from('')) exits non-zero and the evidence is there (187.57201ms)
+  ✔ a script that calls require('node:crypto').Certificate.prototype.exportChallenge(Buffer.from('')) exits non-zero and the evidence is there (162.614338ms)
+  ✔ a script that calls import { randomBytes } from 'node:crypto' under an alias exits non-zero and the evidence is there (153.335828ms)
+  ✔ without the trap the same scripts run, so the failures above are the trap's (2416.729746ms)
+✔ REQ-LED-08 The trap bites (17241.262536ms)
+▶ REQ-LED-08 A replacement is an ordinary function that shows what the original showed
+  ✔ name, length, the prototype object, instanceof and own data properties are the original's, the prototype is Function.prototype, and it is no Proxy (220.31141ms)
+✔ REQ-LED-08 A replacement is an ordinary function that shows what the original showed (220.561579ms)
+▶ REQ-LED-08 A call is recorded whatever the program has changed
+  ✔ after Error.prepareStackTrace set to a function that throws, a caught call of randomBytes still leaves its line in the trap log and the script exits 0 (179.901497ms)
+  ✔ after Error.prepareStackTrace set to a function that returns an object whose split throws, a caught call of randomBytes still leaves its line in the trap log and the script exits 0 (246.955665ms)
+  ✔ after String.prototype.split replaced by a function that throws, a caught call of randomBytes still leaves its line in the trap log and the script exits 0 (201.623751ms)
+✔ REQ-LED-08 A call is recorded whatever the program has changed (629.110211ms)
+▶ REQ-LED-08 Node's own calls are not counted
+  ✔ a script that only calls fetch against a local server exits 0 and the trap log is empty (162.334833ms)
+✔ REQ-LED-08 Node's own calls are not counted (162.564696ms)
+▶ REQ-LED-08 The warm-up survives a port that fetch refuses
+  ✔ the first bind lands on a refused port, the warm-up binds again, and the program runs with an empty log (142.730309ms)
+✔ REQ-LED-08 The warm-up survives a port that fetch refuses (142.913057ms)
+▶ REQ-LED-08 The warm-up gives up after 50 re-binds
+  ✔ a fetch that always fails ends the program before its first line, after 51 binds, and says why (132.946509ms)
+✔ REQ-LED-08 The warm-up gives up after 50 re-binds (133.157247ms)
+▶ REQ-LED-08 The trap refuses to install over a function it cannot replace
+  ✔ a non-configurable function property of a trapped object makes the trap throw naming it, before the program (193.342754ms)
+  ✔ a non-configurable constructor on the prototype of a trapped function makes the trap throw naming it, before the program (194.518644ms)
+  ✔ a non-configurable own function property of a trapped function makes the trap throw naming it, before the program (209.507892ms)
+  ✔ a non-configurable property of the prototype object of a trapped function, whose value is a function the trap replaces (rule 6) makes the trap throw naming it, before the program (196.298841ms)
+  ✔ a getter on the prototype object of a trapped function that is a function the trap replaces (rule 6) makes the trap throw naming it, before the program (156.537905ms)
+  ✔ an own accessor of a trapped function whose value is not a function (rule 3) makes the trap throw naming it, before the program (151.909754ms)
+  ✔ without the frozen property the same script runs (145.118095ms)
+✔ REQ-LED-08 The trap refuses to install over a function it cannot replace (1248.017105ms)
+▶ REQ-LED-08 No replaced function leads back to an untrapped function
+  ✔ no function visited from the places REQ-LED-08 lists, and no function kept by inspect, is an original, at least 200 are visited, and the walk calls nothing (154.372321ms)
+  ℹ trapped walk: visited 241, originals visited 0, functions kept by inspect 241, originals kept 0
+  ✔ the walk bites: without the trap at least 150 of the functions visited are originals (67.454747ms)
+  ℹ untrapped walk: visited 524, originals visited 185
+  ✔ an original met twice, under another name or as an alias, has one replacement (rule 4) (179.520941ms)
+✔ REQ-LED-08 No replaced function leads back to an untrapped function (401.760096ms)
+▶ REQ-LED-08 The trap tools import no product code
+  ✔ there are trap tools to read, and each has import specifiers (0.870946ms)
+  ✔ trap-primitives.mjs imports only node: built-ins and the other trap file, and nothing that resolves under packages/ (0.367346ms)
+  ✔ trap-warm.mts imports only node: built-ins and the other trap file, and nothing that resolves under packages/ (0.124703ms)
+  ✔ the reader bites: every form of an import of product code is reported (0.418658ms)
+✔ REQ-LED-08 The trap tools import no product code (2.272341ms)
+▶ REQ-LED-08 A capture made by a core module cannot run before the trap
+  ✔ the capture is trapped when it is used: the program exits non-zero and the log names URL.createObjectURL and the program (162.742569ms)
+  ✔ the same program without the trap runs, and a program that only imports the module runs under it (209.098851ms)
+✔ REQ-LED-08 A capture made by a core module cannot run before the trap (378.916706ms)
+✔ REQ-WIT-03 Unauthenticated input costs the witness at most one slice: 100 bad tags cost nothing, 100 replays cost exactly one (21127.734169ms)
+✔ two managers exchange a tagged frame and a sealed frame over a provisioned placeholder pad (652.009939ms)
+✔ sign and verify through real pad managers, and the fake matched the contract (7950.710408ms)
+✔ REQ-LED-01: the repository at HEAD passes (1618.706211ms)
+✔ REQ-LED-01: a claim without a numeric bound is rejected (2827.608257ms)
+✔ REQ-LED-01: a claim with an empty Depends on cell is rejected (560.133546ms)
+✔ REQ-LED-01: a claim without a rests-on tag is rejected (710.376084ms)
+✔ REQ-LED-01: a component without a rests-on tag is rejected (782.129259ms)
+✔ REQ-LED-02: an unlisted core file is rejected (2694.978605ms)
+✔ REQ-LED-02: a manifest entry with an unknown ledger id is rejected (1899.111219ms)
+✔ REQ-LED-02: a manifest entry for a file that does not exist is rejected (973.539663ms)
+✔ REQ-LED-02: a manifest that narrows the core glob is rejected (661.740694ms)
+✔ REQ-LED-02: a missing manifest is rejected (863.034865ms)
+✔ REQ-LED-02: a clean listed core file passes (positive control) (2130.235121ms)
+✔ REQ-LED-03: a runtime dependency is rejected (2196.489342ms)
+✔ REQ-LED-03: a third-party optionalDependencies entry is rejected (1645.309883ms)
+✔ REQ-LED-03: a third-party peerDependencies entry is rejected (913.99907ms)
+✔ REQ-LED-03: workspace dependencies and devDependencies pass (1056.183472ms)
+✔ REQ-LED-04: forbidden import is rejected: named import of node:crypto (1304.592768ms)
+✔ REQ-LED-04: forbidden import is rejected: bare crypto specifier (1028.684133ms)
+✔ REQ-LED-04: forbidden import is rejected: dynamic import of node:crypto (669.135577ms)
+✔ REQ-LED-04: forbidden import is rejected: computed dynamic import (845.429055ms)
+✔ REQ-LED-04: forbidden import is rejected: require (745.203689ms)
+✔ REQ-LED-04: forbidden import is rejected: third-party package (723.730572ms)
+✔ REQ-LED-04: forbidden import is rejected: node:https (678.421589ms)
+✔ REQ-LED-04: forbidden import is rejected: relative import out of the core path (857.382375ms)
+✔ REQ-LED-04: forbidden import is rejected: node:fs where the list is empty (1055.601947ms)
+✔ REQ-LED-04: forbidden import is rejected: re-export from node:crypto (745.306894ms)
+✔ REQ-LED-04: forbidden import is rejected: import type of node:crypto (865.171969ms)
+✔ REQ-LED-04: forbidden import is rejected: import = require (600.88688ms)
+✔ REQ-LED-04: forbidden import is rejected: node:child_process (1132.093751ms)
+✔ REQ-LED-04: forbidden import is rejected: node:worker_threads (486.815539ms)
+✔ REQ-LED-04: forbidden import is rejected: node:vm (511.999949ms)
+✔ REQ-LED-04: forbidden import is rejected: node:tls (443.756177ms)
+✔ REQ-LED-04: node:crypto is rejected even where other built-ins are listed (470.977089ms)
+✔ REQ-LED-04: an allowed built-in passes where it is listed (624.524137ms)
+✔ REQ-LED-04: a built-in without the node: prefix fails even when listed with it (561.735263ms)
+✔ REQ-LED-04: a relative import to another core file in the same package passes (471.634771ms)
+✔ REQ-LED-04: an import in a comment or string is not an import (471.615728ms)
+✔ REQ-SLC-02: package dependency direction: link imports another workspace package (793.317639ms)
+✔ REQ-SLC-02: package dependency direction: witness imports padmgr (676.207369ms)
+✔ REQ-SLC-02: package dependency direction: witness node imports provision (689.98527ms)
+✔ REQ-SLC-02: package dependency direction: client imports padmgr (755.938988ms)
+✔ REQ-SLC-02: package dependency direction: relative import across packages (446.36767ms)
+✔ REQ-SLC-02: package dependency direction: witness core imports local (629.291078ms)
+✔ REQ-SLC-02: package dependency direction: local imports padmgr (480.871919ms)
+✔ REQ-SLC-02: package dependency direction: link imports local (387.211157ms)
+✔ REQ-SLC-02: package dependency direction: local imports witness (400.425748ms)
+✔ REQ-LED-04: the shared package is importable where allowed (400.453189ms)
+✔ REQ-LED-04: the shared package may not use other built-ins (481.91154ms)
+✔ REQ-SLC-02: allowed workspace imports pass (512.083783ms)
+✔ REQ-LED-05: banned global is rejected: crypto.getRandomValues (336.321901ms)
+✔ REQ-LED-05: banned global is rejected: crypto.subtle (263.444709ms)
+✔ REQ-LED-05: banned global is rejected: globalThis indirection (541.453406ms)
+✔ REQ-LED-05: banned global is rejected: Math.random (580.577583ms)
+✔ REQ-LED-05: banned global is rejected: WebAssembly (519.81276ms)
+✔ REQ-LED-05: banned global is rejected: bigint literal (378.550599ms)
+✔ REQ-LED-05: banned global is rejected: BigInt call (339.295851ms)
+✔ REQ-LED-05: banned global is rejected: eval (271.132567ms)
+✔ REQ-LED-05: banned global is rejected: new Function (354.000333ms)
+✔ REQ-LED-05: banned global is rejected: process.binding (358.891725ms)
+✔ REQ-LED-05: banned global is rejected: Math["random"] (240.091619ms)
+✔ REQ-LED-05: banned global is rejected: process.dlopen (296.074676ms)
+✔ REQ-LED-05: banned global is rejected: global (329.718659ms)
+✔ REQ-LED-05: banned global is rejected: self (331.481393ms)
+✔ REQ-LED-05: banned global is rejected: window (268.821282ms)
+✔ REQ-LED-05: banned global is rejected: Crypto type (259.202698ms)
+✔ REQ-LED-05: banned global is rejected: CryptoKey type (256.44894ms)
+✔ REQ-LED-05: banned global is rejected: SubtleCrypto type (273.445948ms)
+✔ REQ-LED-05: banned global is rejected: Function call (257.289732ms)
+✔ REQ-LED-05: banned global is rejected: process.getBuiltinModule (261.957359ms)
+✔ REQ-LED-05: banned global is rejected: process computed getBuiltinModule (274.16138ms)
+✔ REQ-LED-05: banned global is rejected: process.env (310.395431ms)
+✔ REQ-LED-05: banned global is rejected: destructured Math member (286.948588ms)
+✔ REQ-LED-05: banned global is rejected: Math computed member (263.742754ms)
+✔ REQ-LED-05: banned global is rejected: Math alias (257.171202ms)
+✔ REQ-LED-05: banned global is rejected: process alias (232.785132ms)
+✔ REQ-LED-05: banned global is rejected: FormData (301.128626ms)
+✔ REQ-LED-05: banned global is rejected: FormData type (232.809285ms)
+✔ REQ-LED-05: banned global is rejected: WebSocket (215.681747ms)
+✔ REQ-LED-05: banned global is rejected: createObjectURL (259.515855ms)
+✔ REQ-LED-05: banned global is rejected: formData method (254.304868ms)
+✔ REQ-LED-05: banned global is rejected: formData destructured (220.774201ms)
+✔ REQ-LED-05: banned global is rejected: http.WebSocket (218.264274ms)
+✔ REQ-LED-05: banned global is rejected: FormData as a property (205.204105ms)
+✔ REQ-LED-05: banned global is rejected: mkdtempSync (218.711223ms)
+✔ REQ-LED-05: banned global is rejected: mkdtemp on promises (221.099269ms)
+✔ REQ-LED-05: banned global is rejected: mkdtempDisposableSync element access (201.749767ms)
+✔ REQ-LED-05: banned global is rejected: constructor call on a function (197.53743ms)
+✔ REQ-LED-05: banned global is rejected: destructured constructor (203.959075ms)
+✔ REQ-LED-05: banned global is rejected: constructor element access (200.828832ms)
+✔ REQ-LED-05: Buffer.from(x) is rejected in portable packages/witness/src/core (207.506619ms)
+✔ REQ-LED-05: Buffer.from(x) is rejected in portable packages/link/src (200.383751ms)
+✔ REQ-LED-05: process.env is rejected in portable packages/witness/src/core (200.88801ms)
+✔ REQ-LED-05: process.env is rejected in portable packages/link/src (202.209955ms)
+✔ REQ-LED-05: __dirname is rejected in portable packages/witness/src/core (207.542807ms)
+✔ REQ-LED-05: __dirname is rejected in portable packages/link/src (206.563883ms)
+✔ REQ-LED-05: __filename is rejected in portable packages/witness/src/core (211.770122ms)
+✔ REQ-LED-05: __filename is rejected in portable packages/link/src (197.341974ms)
+✔ REQ-LED-05: Buffer and allow-listed process members are allowed outside the portable directories (247.042124ms)
+✔ REQ-LED-05: allowed Math and process members pass (200.08343ms)
+✔ REQ-LED-05: an arrow listener passes, and any other listener of process.once is rejected (D-SLC-08) (1628.729388ms)
+✔ REQ-LED-05: a property name that only contains mkdtemp is not rejected (D-SLC-08) (206.849548ms)
+✔ REQ-LED-03: a package with a src directory and no package.json is rejected (D-SLC-09) (621.983674ms)
+✔ REQ-LED-03: a core package must be an ES module (D-SLC-08) (606.415211ms)
+✔ REQ-LED-05: process.once and process.kill whose value is used are rejected (1214.041193ms)
+✔ REQ-LED-02: an entry under packages/ that is not a real directory is rejected, and .gitkeep is not (594.039828ms)
+✔ REQ-LED-05: the allowed process members are the listed ones only (1627.969981ms)
+✔ REQ-LED-05: a property name that reaches Function or a built-in is rejected on any object (1235.47969ms)
+✔ REQ-LED-05: a class's own constructor declaration is not a member access (197.803063ms)
+✔ REQ-LED-04: node:process cannot be imported (204.54711ms)
+✔ REQ-LED-04: node:process is on no built-in list in the real manifest (0.522267ms)
+✔ REQ-LED-02: a file that is not .ts under src is rejected (1205.68391ms)
+✔ REQ-LED-02: a symbolic link under src is rejected (413.993333ms)
+✔ REQ-LED-05: property names that equal a banned global are not references (210.56963ms)
+✔ REQ-LED-05: Function as a type annotation is not a constructor call (206.729687ms)
+✔ REQ-LED-06: the excepted file may import node:crypto (positive control) (211.965886ms)
+✔ REQ-LED-06: the excepted file may not use a specifier outside its allow list (202.888534ms)
+✔ REQ-LED-06: a sibling of the excepted file may not import node:crypto (203.936947ms)
+✔ REQ-LED-06: an exception with a non-computational ledger tag is rejected (208.526477ms)
+✔ REQ-LED-06: an exception naming an unknown ledger id is rejected (201.725833ms)
+✔ REQ-LED-06: an excepted file imported from outside its package is rejected (212.371277ms)
+✔ REQ-LED-06: an excepted file imported from inside its importable_from prefix passes (206.290352ms)
+✔ REQ-LED-06: the exception list is pinned (0.194664ms)
+✔ REQ-LED-06: the exception is reported on every run (283.735791ms)
+✔ REQ-LED-07: lint runs ESLint and then the core check, and the core check is in the gate (0.367057ms)
+✔ REQ-SLC-01: no third-party runtime dependency anywhere in the repository (283.033394ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: another named import (409.330196ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: parseArgs with another name (408.240822ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: default import (411.958286ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: namespace import (436.91789ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: bare import (401.701105ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: type-only import of another name (438.043767ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: re-export of another name (401.079283ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: export star (402.071941ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: dynamic import (438.418659ms)
+✔ REQ-LED-04: node:util gives parseArgs and nothing else: import type (399.084362ms)
+✔ REQ-LED-04: parseArgs from node:util passes (203.470711ms)
+✔ REQ-LED-04: a name imported under the name parseArgs is still rejected (207.484853ms)
+✔ REQ-PAD-04 pad file names stay inside the two owning packages (11.554168ms)
+✔ REQ-PAD-07 unsafe allocation is not used for pad bytes (1.074987ms)
+ℹ tests 661
+ℹ suites 14
+ℹ pass 661
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 148786.770452
+EXIT[npm run test]=0
+=== MUTANT endpoint-file-mode
++ cp -a /home/node/work /home/node/mut-endpoint-file-mode
++ node /in/mutate.mjs /home/node/mut-endpoint-file-mode/packages/local/src/endpoint.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-endpoint-file-mode/packages/local/src/endpoint.ts matches=1
+mutate: replace "(statSync(file).mode & 0o077) !== 0 ||"
+mutate: with    "(true ? false : (statSync(file).mode & 0o077) !== 0) ||"
++ cd /home/node/mut-endpoint-file-mode && node --test --test-timeout=40000 packages/local/test/endpoint.test.ts
+exit=1 seconds=0
+  FAILED: ✖ REQ-PAD-10 an endpoint file with a group or other permission bit is no endpoint (POSIX) (1.18934ms)
+ℹ tests 11 ℹ pass 10 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT endpoint-dir-mode
++ cp -a /home/node/work /home/node/mut-endpoint-dir-mode
++ node /in/mutate.mjs /home/node/mut-endpoint-dir-mode/packages/local/src/endpoint.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-endpoint-dir-mode/packages/local/src/endpoint.ts matches=1
+mutate: replace "|| !isDirectoryPrivate(dataDir))) return null;"
+mutate: with    "|| (true ? false : !isDirectoryPrivate(dataDir)))) return null;"
++ cd /home/node/mut-endpoint-dir-mode && node --test --test-timeout=40000 packages/local/test/endpoint.test.ts
+exit=1 seconds=0
+  FAILED: ✖ REQ-PAD-10 an endpoint file in a directory that group or others can write is no endpoint (POSIX) (1.264336ms)
+ℹ tests 11 ℹ pass 10 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT isDirectoryPrivate
++ cp -a /home/node/work /home/node/mut-isDirectoryPrivate
++ node /in/mutate.mjs /home/node/mut-isDirectoryPrivate/packages/local/src/endpoint.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-isDirectoryPrivate/packages/local/src/endpoint.ts matches=1
+mutate: replace "return (statSync(dir).mode & 0o022) === 0;"
+mutate: with    "return true ? true : (statSync(dir).mode & 0o022) === 0;"
++ cd /home/node/mut-isDirectoryPrivate && node --test --test-timeout=40000 packages/local/test/endpoint.test.ts packages/padmgr/test/capability.test.ts packages/witness/test/node.test.ts packages/client/test/cli.test.ts
+exit=1 seconds=15
+  FAILED: ✖ REQ-PAD-09 a capability file or a data directory that group or others can reach is refused with exit 4 (POSIX) (380.4057ms)
+  FAILED: ✖ REQ-PAD-09 a data directory that group or others can write is refused with exit 2 (POSIX) (1.944376ms)
+  FAILED: ✖ REQ-PAD-09 serve and enroll exit 2 on a data directory that group or others can write (POSIX) (5.208283ms)
+  FAILED: ✖ REQ-PAD-10 an endpoint file in a directory that group or others can write is no endpoint (POSIX) (1.351878ms)
+  FAILED: ✖ isDirectoryPrivate: a directory that is there is private; one that is missing is not private on POSIX (0.599072ms)
+  FAILED: ✖ isDirectoryPrivate: true unless group or others can write (POSIX) (0.473777ms)
+ℹ tests 83 ℹ pass 77 ℹ fail 6 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT capability-file-modes
++ cp -a /home/node/work /home/node/mut-capability-file-modes
++ node /in/mutate.mjs /home/node/mut-capability-file-modes/packages/padmgr/src/capability.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-capability-file-modes/packages/padmgr/src/capability.ts matches=1
+mutate: replace "if ((statSync(join(dataDir, name)).mode & 0o077) !== 0) throw"
+mutate: with    "if (true ? false : (statSync(join(dataDir, name)).mode & 0o077) !== 0) throw"
++ cd /home/node/mut-capability-file-modes && node --test --test-timeout=40000 packages/padmgr/test/capability.test.ts
+exit=1 seconds=0
+  FAILED: ✖ REQ-PAD-09 a capability file or a data directory that group or others can reach is refused with exit 4 (POSIX) (5.560761ms)
+ℹ tests 22 ℹ pass 21 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT padmgr-data-dir
++ cp -a /home/node/work /home/node/mut-padmgr-data-dir
++ node /in/mutate.mjs /home/node/mut-padmgr-data-dir/packages/padmgr/src/capability.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-padmgr-data-dir/packages/padmgr/src/capability.ts matches=1
+mutate: replace "if (!isDirectoryPrivate(dataDir)) throw new CapabilityError"
+mutate: with    "if (true ? false : !isDirectoryPrivate(dataDir)) throw new CapabilityError"
++ cd /home/node/mut-padmgr-data-dir && node --test --test-timeout=40000 packages/padmgr/test/capability.test.ts
+exit=1 seconds=1
+  FAILED: ✖ REQ-PAD-09 a capability file or a data directory that group or others can reach is refused with exit 4 (POSIX) (355.612021ms)
+ℹ tests 22 ℹ pass 21 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT witness-data-dir
++ cp -a /home/node/work /home/node/mut-witness-data-dir
++ node /in/mutate.mjs /home/node/mut-witness-data-dir/packages/witness/src/node/cli.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-witness-data-dir/packages/witness/src/node/cli.ts matches=1
+mutate: replace "if (existsSync(dataDir) && !isDirectoryPrivate(dataDir)) return usageError"
+mutate: with    "if (true ? false : existsSync(dataDir) && !isDirectoryPrivate(dataDir)) return usageError"
++ cd /home/node/mut-witness-data-dir && node --test --test-timeout=40000 packages/witness/test/node.test.ts
+exit=1 seconds=16
+  FAILED: ✖ REQ-PAD-09 serve and enroll exit 2 on a data directory that group or others can write (POSIX) (5.17771ms)
+ℹ tests 30 ℹ pass 29 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT client-data-dir
++ cp -a /home/node/work /home/node/mut-client-data-dir
++ node /in/mutate.mjs /home/node/mut-client-data-dir/packages/client/src/cli.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-client-data-dir/packages/client/src/cli.ts matches=1
+mutate: replace "if (existsSync(dataDir) && !isDirectoryPrivate(dataDir)) throw new UsageError"
+mutate: with    "if (true ? false : existsSync(dataDir) && !isDirectoryPrivate(dataDir)) throw new UsageError"
++ cd /home/node/mut-client-data-dir && node --test --test-timeout=40000 packages/client/test/cli.test.ts
+exit=1 seconds=1
+  FAILED: ✖ REQ-PAD-09 a data directory that group or others can write is refused with exit 2 (POSIX) (1.782439ms)
+ℹ tests 20 ℹ pass 19 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== MUTANT pad-file-modes
++ cp -a /home/node/work /home/node/mut-pad-file-modes
++ node /in/mutate.mjs /home/node/mut-pad-file-modes/packages/padmgr/src/fs-storage.ts '<old>' '<new>'   (must report matches=1)
+mutate: file=/home/node/mut-pad-file-modes/packages/padmgr/src/fs-storage.ts matches=1
+mutate: replace "if (process.platform !== 'win32' && (statSync(file).mode & 0o077) !== 0) {"
+mutate: with    "if (true ? false : process.platform !== 'win32' && (statSync(file).mode & 0o077) !== 0) {"
++ cd /home/node/mut-pad-file-modes && node --test --test-timeout=40000 packages/padmgr/test/capability.test.ts
+exit=1 seconds=1
+  FAILED: ✖ REQ-PAD-09 a pad file with group or other permission bits is refused (POSIX) (9.533215ms)
+ℹ tests 22 ℹ pass 21 ℹ fail 1 ℹ cancelled 0 ℹ skipped 0 
+=== end of mutants

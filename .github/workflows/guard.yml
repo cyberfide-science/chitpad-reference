@@ -1,0 +1,40 @@
+name: guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+    branches: [edition/public, main]
+
+permissions: {}
+
+jobs:
+  guard:
+    name: guard (gate files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      # Checks out nothing and runs no code from the pull request. A fork may not change the gate
+      # files (CONTRIBUTING.md, "Files only the maintainer changes"); the two lists must stay equal.
+      - name: refuse fork changes to the gate files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: |
+          set -eu -o pipefail
+          if [ "$HEAD_REPO" = "$REPO" ]; then echo "branch of this repository: not checked"; exit 0; fi
+          case "$CHANGED" in ''|*[!0-9]*|0?*|???????*) echo "changed_files is not a plain number below 1000000"; exit 1;; esac
+          if ! [ "$CHANGED" -le 3000 ] 2>/dev/null; then echo "more than 3000 changed files: the files API cannot list them all"; exit 1; fi
+          listing="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | ("F " + .filename), (.previous_filename // empty | "P " + .)')"
+          listed="$(printf '%s\n' "$listing" | grep -c '^F ' || true)"
+          if ! [ "$listed" -eq "$CHANGED" ] 2>/dev/null; then echo "the files API listed $listed of $CHANGED changed files"; exit 1; fi
+          names="$(printf '%s\n' "$listing" | sed -E 's/^[FP] //')"
+          rc=0
+          hits="$(printf '%s\n' "$names" | grep -E '^(\.github/|tools/|tests/support/)|^(core-manifest\.json|package-lock\.json|\.npmrc|\.gitattributes|\.gitignore|eslint\.config\.js|tsconfig\.json|tests/e2e/gate\.test\.ts|docs/specs/assumptions-ledger\.md)$|(^|/)package\.json$|(^|/)tsconfig\.build\.json$')" || rc=$?
+          if [ "$rc" != 0 ] && [ "$rc" != 1 ]; then echo "the gate-file search failed (grep status $rc)"; exit 1; fi
+          if [ -n "$hits" ]; then printf 'a fork pull request changes gate files:\n%s\n' "$hits"; exit 1; fi
+          echo "no gate file changed ($listed files listed)"

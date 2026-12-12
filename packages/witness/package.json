@@ -1,0 +1,22 @@
+{
+  "name": "@chitpad/witness",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Witness node: message codec, portable handler and Node adapter (FEAT-WIT-01).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node/cli.ts"
+  },
+  "bin": {
+    "chitpad-witness": "./dist/node/bin.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@chitpad/link": "0.0.0",
+    "@chitpad/local": "0.0.0"
+  }
+}

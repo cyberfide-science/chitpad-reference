@@ -1,0 +1,14 @@
+{
+  "name": "@chitpad/link",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Frame format, one-time pad, one-time Poly1305 and counters (FEAT-LNK-01).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}

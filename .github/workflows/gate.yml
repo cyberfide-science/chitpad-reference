@@ -1,0 +1,52 @@
+name: gate
+
+on:
+  pull_request:
+    branches: [edition/public, main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # OQ-SLC-25: in the development repository this runs only for pull requests into edition/public.
+    if: github.repository == 'cyberfide-science/chitpad-reference' || github.base_ref == 'edition/public'
+    name: gate (${{ matrix.os }}, node ${{ matrix.node-major }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, node-major: 26, node: '26.15.0' }
+          - { os: ubuntu-24.04, node-major: 24, node: '24.24.0' }
+          # Runs on every pull request but is not a required check (user decision D-3): the Windows
+          # full suite is not reliable under load (README section 8); the Linux jobs are authoritative.
+          - { os: windows-2025, node-major: 26, node: '26.15.0' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: tree unchanged
+        run: |
+          out="$(git status --porcelain)"
+          if [ -n "$out" ]; then printf 'tests changed the tree:\n%s\n' "$out"; exit 1; fi

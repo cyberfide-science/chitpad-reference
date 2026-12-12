@@ -712,7 +712,7 @@ and confirm that the only entries are your own account, `SYSTEM` and `Administra
 
 ## 9. Verification state
 
-This section is the record of the development repository: every commit id and pull-request number below names a commit or pull request there, not in this repository (see [How this repository was made](#how-this-repository-was-made)). The code of this edition is the code those records describe after the last merge listed (PR #7). The POSIX run of this edition's own first commit is recorded in [`docs/verification/`](docs/verification/) when it is made (decision D-SLC-18, assumption AS-SLC-08); until then the record there names `1b53ab8` of the development repository.
+This section is the record of the development repository: every commit id and pull-request number below names a commit or pull request there, not in this repository (see [How this repository was made](#how-this-repository-was-made)). The code of this edition is the code those records describe after the last merge listed (PR #7). The POSIX run of this edition's first commit, `fff43d68052c0d1481af144a59a2ffec1811d422`, is recorded in `docs/verification/`.
 
 ### The slice as merged (PR #1)
 

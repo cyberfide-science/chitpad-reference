@@ -49,9 +49,16 @@ export interface Transport {
   post(url: string, frame: Uint8Array, timeoutMs: number): Promise<{ status: number; body: Uint8Array }>;
 }
 
+/** Removes every trailing slash in linear time (a regex for it is polynomial on a long run of slashes). */
+export function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) end -= 1;
+  return url.slice(0, end);
+}
+
 export const fetchTransport: Transport = {
   async post(url, frame, timeoutMs) {
-    const response = await fetch(`${url.replace(/\/+$/, '')}/v1/frames`, {
+    const response = await fetch(`${stripTrailingSlashes(url)}/v1/frames`, {
       // A redirect is an error: its target is never contacted (REQ-WIT-09, D-SLC-19).
       redirect: 'error',
       method: 'POST',

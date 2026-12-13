@@ -170,7 +170,7 @@ test('cloneLink names a link the restarted manager could not take back', async (
     }
     assert.ok(error !== undefined, 'cloneLink rejects');
     assert.ok(injected > 0);
-    assert.match(error.message, new RegExp(`did not take back ${LINK.replaceAll('.', '\.')}`), 'it names the link');
+    assert.match(error.message, new RegExp(`did not take back ${LINK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), 'it names the link');
     assert.ok(error.message.includes('link unavailable at startup (PAD_LOCKED)'), `it carries the restarted manager's stderr: ${error.message}`);
     assert.ok(error.message.includes(`"lock":"${injected}","pid":${injected},"alive":true`), `and shows the injected id as alive: ${error.message}`);
   } finally {
